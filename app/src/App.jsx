@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { api, setToken } from './api';
 import AddSale from './screens/AddSale';
 import SalesList from './screens/SalesList';
+import AddExpense from './screens/AddExpense';
+import ExpensesList from './screens/ExpensesList';
 import DeletedItems from './screens/DeletedItems';
 
 export default function App() {
@@ -29,6 +31,8 @@ export default function App() {
   if (!user) return <Login onLogin={setUser} />;
   if (!masters) return <div className="page"><p className="hint pad">Loading…</p></div>;
 
+  const onList = screen === 'sales' || screen === 'expenses';
+
   return (
     <div className="page">
       <header className="topbar">
@@ -46,6 +50,23 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {onList && (
+        <nav className="tabbar">
+          <button
+            className={'tab' + (screen === 'sales' ? ' on' : '')}
+            onClick={() => setScreen('sales')}
+          >
+            Sales
+          </button>
+          <button
+            className={'tab' + (screen === 'expenses' ? ' on' : '')}
+            onClick={() => setScreen('expenses')}
+          >
+            Expenses
+          </button>
+        </nav>
+      )}
 
       <main className="content">
         {screen === 'sales' && (
@@ -70,6 +91,32 @@ export default function App() {
               setScreen('sales');
               refresh();
               showToast(wasEdit ? 'Sale updated' : 'Sale saved');
+            }}
+          />
+        )}
+
+        {screen === 'expenses' && (
+          <ExpensesList
+            user={user}
+            refreshKey={refreshKey}
+            showToast={showToast}
+            onAdd={() => { setEditing(null); setScreen('addexpense'); }}
+            onEdit={(exp) => { setEditing(exp); setScreen('addexpense'); }}
+            onChanged={refresh}
+          />
+        )}
+
+        {screen === 'addexpense' && (
+          <AddExpense
+            masters={masters}
+            existing={editing}
+            onCancel={() => { setEditing(null); setScreen('expenses'); }}
+            onSaved={() => {
+              const wasEdit = Boolean(editing);
+              setEditing(null);
+              setScreen('expenses');
+              refresh();
+              showToast(wasEdit ? 'Expense updated' : 'Expense saved');
             }}
           />
         )}
