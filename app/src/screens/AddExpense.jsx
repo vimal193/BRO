@@ -9,7 +9,7 @@ function todayISO() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export default function AddExpense({ masters, existing, onSaved, onCancel }) {
+export default function AddExpense({ masters, existing, onSaved, onCancel, onSupplierAdded }) {
   const isEdit = Boolean(existing);
 
   const [expDate, setExpDate] = useState(existing?.exp_date || todayISO());
@@ -21,10 +21,39 @@ export default function AddExpense({ masters, existing, onSaved, onCancel }) {
   const [paymentModeId, setPaymentModeId] = useState(
     existing?.payment_mode_id || masters.paymentModes[0]?.id
   );
+  const [supplierId, setSupplierId] = useState(existing?.supplier_id || '');
   const [doneBy, setDoneBy] = useState(existing?.done_by || '');
   const [note, setNote] = useState(existing?.note || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+
+  // Inline new-supplier form
+  const [addingSupplier, setAddingSupplier] = useState(false);
+  const [newSupName, setNewSupName] = useState('');
+  const [newSupPlace, setNewSupPlace] = useState('');
+  const [newSupPhone, setNewSupPhone] = useState('');
+  const [supBusy, setSupBusy] = useState(false);
+
+  const suppliers = masters.suppliers || [];
+
+  const createSupplier = async () => {
+    setSupBusy(true);
+    setErr('');
+    try {
+      const d = await api('/suppliers', {
+        method: 'POST',
+        body: { name: newSupName.trim(), place: newSupPlace || null, phone: newSupPhone || null },
+      });
+      onSupplierAdded(d.supplier);      // refreshes masters in App
+      setSupplierId(d.supplier.id);     // select it straight away
+      setAddingSupplier(false);
+      setNewSupName(''); setNewSupPlace(''); setNewSupPhone('');
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setSupBusy(false);
+    }
+  };
 
   const save = async () => {
     setBusy(true);
@@ -36,6 +65,7 @@ export default function AddExpense({ masters, existing, onSaved, onCancel }) {
         expense_category_id: Number(categoryId),
         amount: Number(amount),
         payment_mode_id: Number(paymentModeId),
+        supplier_id: supplierId ? Number(supplierId) : null,
         done_by: doneBy || null,
         note: note || null,
       };
@@ -99,6 +129,55 @@ export default function AddExpense({ masters, existing, onSaved, onCancel }) {
         </section>
 
         <section className="panel">
+          <label className="fieldlabel">Paid to (optional)</label>
+          {!addingSupplier ? (
+            <>
+              <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+                <option value="">— No supplier —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.place ? `, ${s.place}` : ''}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="linkbtn add" onClick={() => setAddingSupplier(true)}>
+                + New supplier
+              </button>
+            </>
+          ) : (
+            <div className="inlineform">
+              <input
+                placeholder="Supplier name"
+                value={newSupName}
+                onChange={(e) => setNewSupName(e.target.value)}
+              />
+              <input
+                placeholder="Place (optional)"
+                value={newSupPlace}
+                onChange={(e) => setNewSupPlace(e.target.value)}
+              />
+              <input
+                placeholder="Phone (optional)"
+                inputMode="numeric"
+                value={newSupPhone}
+                onChange={(e) => setNewSupPhone(e.target.value)}
+              />
+              <div className="actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={supBusy || !newSupName.trim()}
+                  onClick={createSupplier}
+                >
+                  {supBusy ? 'Saving…' : 'Save supplier'}
+                </button>
+                <button type="button" className="linkbtn" onClick={() => setAddingSupplier(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           <label className="fieldlabel">Payment mode</label>
           <div className="chiprow">
             {masters.paymentModes.map((m) => (

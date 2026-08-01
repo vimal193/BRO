@@ -1,15 +1,24 @@
 import { useState, useEffect } from 'react';
 import { api, setToken } from './api';
+import Home from './screens/Home';
 import AddSale from './screens/AddSale';
 import SalesList from './screens/SalesList';
 import AddExpense from './screens/AddExpense';
 import ExpensesList from './screens/ExpensesList';
+import Dashboard from './screens/Dashboard';
 import DeletedItems from './screens/DeletedItems';
+
+const TABS = [
+  { id: 'home', label: 'Home' },
+  { id: 'sales', label: 'Sales' },
+  { id: 'expenses', label: 'Expenses' },
+  { id: 'dashboard', label: 'Dashboard', adminOnly: true },
+];
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [masters, setMasters] = useState(null);
-  const [screen, setScreen] = useState('sales');
+  const [screen, setScreen] = useState('home');
   const [editing, setEditing] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState('');
@@ -22,6 +31,9 @@ export default function App() {
     if (user) api('/masters/bootstrap').then(setMasters).catch(console.error);
   }, [user]);
 
+  // Called after a supplier is created inline, so the picker shows it immediately.
+  const reloadMasters = () => api('/masters/bootstrap').then(setMasters).catch(console.error);
+
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 2600);
@@ -31,7 +43,8 @@ export default function App() {
   if (!user) return <Login onLogin={setUser} />;
   if (!masters) return <div className="page"><p className="hint pad">Loading…</p></div>;
 
-  const onList = screen === 'sales' || screen === 'expenses';
+  const tabs = TABS.filter((t) => !t.adminOnly || user.role === 'admin');
+  const showTabs = tabs.some((t) => t.id === screen);
 
   return (
     <div className="page">
@@ -51,24 +64,30 @@ export default function App() {
         </div>
       </header>
 
-      {onList && (
+      {showTabs && (
         <nav className="tabbar">
-          <button
-            className={'tab' + (screen === 'sales' ? ' on' : '')}
-            onClick={() => setScreen('sales')}
-          >
-            Sales
-          </button>
-          <button
-            className={'tab' + (screen === 'expenses' ? ' on' : '')}
-            onClick={() => setScreen('expenses')}
-          >
-            Expenses
-          </button>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              className={'tab' + (screen === t.id ? ' on' : '')}
+              onClick={() => setScreen(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
         </nav>
       )}
 
       <main className="content">
+        {screen === 'home' && (
+          <Home
+            user={user}
+            refreshKey={refreshKey}
+            onAddSale={() => { setEditing(null); setScreen('addsale'); }}
+            onAddExpense={() => { setEditing(null); setScreen('addexpense'); }}
+          />
+        )}
+
         {screen === 'sales' && (
           <SalesList
             user={user}
@@ -84,11 +103,11 @@ export default function App() {
           <AddSale
             masters={masters}
             existing={editing}
-            onCancel={() => { setEditing(null); setScreen('sales'); }}
+            onCancel={() => { setEditing(null); setScreen(editing ? 'sales' : 'home'); }}
             onSaved={() => {
               const wasEdit = Boolean(editing);
               setEditing(null);
-              setScreen('sales');
+              setScreen(wasEdit ? 'sales' : 'home');
               refresh();
               showToast(wasEdit ? 'Sale updated' : 'Sale saved');
             }}
@@ -110,22 +129,25 @@ export default function App() {
           <AddExpense
             masters={masters}
             existing={editing}
-            onCancel={() => { setEditing(null); setScreen('expenses'); }}
+            onSupplierAdded={reloadMasters}
+            onCancel={() => { setEditing(null); setScreen(editing ? 'expenses' : 'home'); }}
             onSaved={() => {
               const wasEdit = Boolean(editing);
               setEditing(null);
-              setScreen('expenses');
+              setScreen(wasEdit ? 'expenses' : 'home');
               refresh();
               showToast(wasEdit ? 'Expense updated' : 'Expense saved');
             }}
           />
         )}
 
+        {screen === 'dashboard' && <Dashboard refreshKey={refreshKey} />}
+
         {screen === 'deleted' && (
           <DeletedItems
             showToast={showToast}
             onChanged={refresh}
-            onBack={() => setScreen('sales')}
+            onBack={() => setScreen('home')}
           />
         )}
       </main>

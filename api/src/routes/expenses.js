@@ -12,6 +12,7 @@ const expenseSchema = z.object({
   expense_category_id: z.number().int().positive(),
   amount: z.number().positive('Amount must be greater than zero'),
   payment_mode_id: z.number().int().positive(),
+  supplier_id: z.number().int().positive().optional().nullable(),
   done_by: z.string().max(60).optional().nullable(),
   note: z.string().max(255).optional().nullable(),
 });
@@ -23,10 +24,11 @@ const bad = (res, message, code = 'VALIDATION') =>
 async function loadExpense(conn, id, { includeDeleted = false } = {}) {
   const [rows] = await conn.query(
     `SELECT e.*, ec.name AS category_name, pm.name AS payment_mode_name,
-            u.name AS created_by_name
+            sup.name AS supplier_name, u.name AS created_by_name
        FROM expenses e
        JOIN expense_categories ec ON ec.id = e.expense_category_id
        JOIN payment_modes pm ON pm.id = e.payment_mode_id
+       LEFT JOIN suppliers sup ON sup.id = e.supplier_id
        JOIN users u ON u.id = e.created_by
       WHERE e.id = ? ${includeDeleted ? '' : 'AND e.is_deleted = 0'}`,
     [id]
@@ -61,10 +63,11 @@ router.post('/expenses', requireAuth, async (req, res, next) => {
 
     const [result] = await conn.query(
       `INSERT INTO expenses
-         (exp_date, head, expense_category_id, amount, payment_mode_id, done_by, note, source, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?)`,
+         (exp_date, head, expense_category_id, amount, payment_mode_id, supplier_id,
+          done_by, note, source, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?)`,
       [d.exp_date, d.head, d.expense_category_id, d.amount, d.payment_mode_id,
-       d.done_by || req.user.name, d.note || null, req.user.id]
+       d.supplier_id || null, d.done_by || req.user.name, d.note || null, req.user.id]
     );
     const id = result.insertId;
 
@@ -98,6 +101,7 @@ router.get('/expenses', requireAuth, async (req, res, next) => {
     if (expense_category_id) { where.push('e.expense_category_id = ?'); params.push(Number(expense_category_id)); }
     if (payment_mode_id) { where.push('e.payment_mode_id = ?'); params.push(Number(payment_mode_id)); }
     if (source) { where.push('e.source = ?'); params.push(source); }
+    if (req.query.supplier_id) { where.push('e.supplier_id = ?'); params.push(Number(req.query.supplier_id)); }
     const whereSql = 'WHERE ' + where.join(' AND ');
 
     const [[{ total }]] = await db.query(
@@ -106,10 +110,11 @@ router.get('/expenses', requireAuth, async (req, res, next) => {
     const [rows] = await db.query(
       `SELECT e.id, e.created_by, e.exp_date, e.head, e.amount, e.note, e.source,
               ec.name AS category_name, pm.name AS payment_mode_name,
-              u.name AS created_by_name
+              sup.name AS supplier_name, u.name AS created_by_name
          FROM expenses e
          JOIN expense_categories ec ON ec.id = e.expense_category_id
          JOIN payment_modes pm ON pm.id = e.payment_mode_id
+         LEFT JOIN suppliers sup ON sup.id = e.supplier_id
          JOIN users u ON u.id = e.created_by
          ${whereSql}
          ORDER BY e.exp_date DESC, e.id DESC
@@ -157,11 +162,11 @@ router.put('/expenses/:id', requireAuth, async (req, res, next) => {
     await conn.query(
       `UPDATE expenses
           SET exp_date = ?, head = ?, expense_category_id = ?, amount = ?,
-              payment_mode_id = ?, done_by = ?, note = ?,
+              payment_mode_id = ?, supplier_id = ?, done_by = ?, note = ?,
               updated_by = ?, updated_at = NOW()
         WHERE id = ?`,
       [d.exp_date, d.head, d.expense_category_id, d.amount, d.payment_mode_id,
-       d.done_by || null, d.note || null, req.user.id, id]
+       d.supplier_id || null, d.done_by || null, d.note || null, req.user.id, id]
     );
 
     const after = await loadExpense(conn, id);

@@ -160,3 +160,102 @@ input, button { font-family: inherit; }
 .totalbox.coral strong { color: var(--coral); }
 .rowamt.coral { color: var(--coral); }
 .danger.big { width: 100%; padding: 16px; font-size: 17px; }
+
+/* ── Home hero ── */
+.hero {
+  background: linear-gradient(160deg, var(--teal-dark), var(--teal));
+  border-radius: 20px; padding: 22px; color: #fff; margin-bottom: 16px;
+}
+.herodate { font-size: 13px; opacity: .75; font-weight: 600; }
+.heroname { font-size: 24px; font-weight: 800; margin: 2px 0 18px; }
+.herocards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.herocard {
+  background: rgba(255,255,255,.13); border-radius: 14px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.herocard span { font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; opacity: .8; }
+.herocard strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.herocard strong.neg { color: #FFD9D2; }
+.herocard em { font-size: 11px; opacity: .75; font-style: normal; }
+
+.quickrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 22px; }
+.quick {
+  border: 1.5px solid var(--line); border-radius: 16px; padding: 16px;
+  font-size: 15px; font-weight: 800; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.quick.teal { background: var(--teal-soft); color: var(--teal-dark); }
+.quick.coral { background: #FBEAE6; color: var(--coral); }
+.quickicon { font-size: 26px; }
+
+.sectiontitle { font-size: 15px; margin-bottom: 10px; }
+.pill {
+  width: 34px; height: 34px; border-radius: 50%; display: flex;
+  align-items: center; justify-content: center; font-weight: 800; flex: none;
+}
+.pill.sale { background: var(--teal-soft); color: var(--teal-dark); }
+.pill.expense { background: #FBEAE6; color: var(--coral); }
+
+/* ── Dashboard ── */
+.monthnav { display: flex; gap: 6px; }
+.navbtn {
+  width: 38px; height: 38px; border-radius: 10px; border: 1.5px solid var(--line);
+  background: #fff; font-size: 20px; cursor: pointer; color: var(--ink);
+}
+.statrow { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
+.stat { border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat span { font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.stat strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.stat em { font-size: 11px; font-style: normal; opacity: .85; }
+.stat.teal { background: var(--teal-soft); color: var(--teal-dark); }
+.stat.coral { background: #FBEAE6; color: var(--coral); }
+.stat.posbox { background: #E8F3EC; color: #1E6B45; }
+.stat.negbox { background: #FCF3E3; color: #8A5A12; }
+.pos { color: #1E6B45; }
+.neg { color: var(--coral); }
+
+.cardtitle { font-size: 14px; margin-bottom: 12px; }
+.legendlist { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.legendrow { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.legendname { flex: 1; color: var(--mut); }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+
+.barrow { margin-bottom: 12px; }
+.barlabel { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+.bartrack { height: 9px; background: var(--sand); border-radius: 999px; overflow: hidden; }
+.barfill { height: 100%; background: var(--teal); border-radius: 999px; }
+
+.pmtable { display: flex; flex-direction: column; }
+.pmhead, .pmrow {
+  display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px;
+  padding: 9px 0; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.pmhead {
+  font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--mut); border-bottom: 1.5px solid var(--line);
+}
+.pmrow { border-bottom: 1px solid var(--line); }
+.pmrow span:not(:first-child), .pmhead span:not(:first-child) { text-align: right; }
+
+@media (orientation: landscape) and (min-width: 760px) {
+  .herocards { grid-template-columns: repeat(3, 1fr); }
+  .statrow { grid-template-columns: repeat(3, 1fr); }
+  .quickrow { max-width: 520px; }
+}
+
+/* ── Supplier picker / inline form ── */
+.panel select {
+  width: 100%; padding: 12px 14px; border: 1.5px solid var(--line);
+  border-radius: 12px; font-size: 16px; background: #fff; color: var(--ink);
+}
+.inlineform {
+  background: var(--sand); border-radius: 12px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.inlineform input { background: #fff; }
+
+/* ── Dashboard date range ── */
+.rangepanel { margin-bottom: 14px; }
+.daterow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.daterow .fieldlabel { margin-top: 0; }
+.barfill.coral { background: var(--coral); }

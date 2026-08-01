@@ -85,7 +85,7 @@ export default function ExpensesList({ user, refreshKey, onAdd, onEdit, onChange
             <div className="rowmain">
               <div className="rowtitle">{e.head}</div>
               <div className="rowsub">
-                {e.exp_date} · {e.category_name} · {e.payment_mode_name} · by {e.created_by_name}
+                {e.exp_date} · {e.category_name}{e.supplier_name ? ` · ${e.supplier_name}` : ''} · {e.payment_mode_name} · by {e.created_by_name}
                 {e.source !== 'manual' ? ` · ${e.source}` : ''}
               </div>
             </div>
@@ -100,6 +100,7 @@ export default function ExpensesList({ user, refreshKey, onAdd, onEdit, onChange
                   <div className="detailgrid">
                     <div className="detailline"><span>Category</span><strong>{detail.category_name}</strong></div>
                     <div className="detailline"><span>Payment mode</span><strong>{detail.payment_mode_name}</strong></div>
+                    <div className="detailline"><span>Paid to</span><strong>{detail.supplier_name || '—'}</strong></div>
                     <div className="detailline"><span>Done by</span><strong>{detail.done_by || '—'}</strong></div>
                     <div className="detailline"><span>Amount</span><strong>{inr(detail.amount)}</strong></div>
                   </div>

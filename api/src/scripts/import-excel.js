@@ -1,0 +1,280 @@
+/**
+ * One-time import of SAF.xlsx history into BRO.
+ *
+ *   npm run import-excel -- "D:\\path\\to\\SAF.xlsx"
+ *   npm run import-excel -- "D:\\path\\to\\SAF.xlsx" --undo
+ *
+ * Safe to re-run: --undo removes everything a previous run inserted
+ * (identified by the `migrated` note tag) and nothing else.
+ *
+ * What it imports
+ *   Expenses sheet   → expenses     (394 rows, dates + amounts required)
+ *   Sales sheet      → sales        (100 weekly rows, dated at week end, item type "Historical")
+ *   Fund Source B:E  → funds        (254 rows; personal columns to the right are ignored)
+ *
+ * Rows that are summaries ("Total", "Cash On Hand", "Balance Available") or
+ * missing a date/amount are skipped and reported at the end.
+ */
+
+require('dotenv').config();
+const path = require('path');
+const XLSX = require('xlsx');
+const db = require('../src/db');
+
+const TAG = 'migrated from SAF.xlsx';
+
+/* ── Helpers ───────────────────────────────────────────────── */
+
+// Excel serial date or JS date → 'YYYY-MM-DD'
+function toISODate(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
+  }
+  if (typeof v === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(v);
+    if (!parsed) return null;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${parsed.y}-${pad(parsed.m)}-${pad(parsed.d)}`;
+  }
+  const d = new Date(v);
+  return isNaN(d) ? null : toISODate(d);
+}
+
+// Returns a signed number. Callers decide whether a negative is meaningful:
+// expenses and sales reject them, funds treat them as money going out.
+function toAmount(v) {
+  if (v == null || v === '') return null;
+  const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
+  return isNaN(n) || n === 0 ? null : Math.round(n * 100) / 100;
+}
+
+// "UPI-Phonepay", "UPI - PhonePe", "UPI -Gpay" … → a seeded payment mode name
+function normalisePaymentMode(raw) {
+  const s = String(raw || '').toLowerCase().replace(/[\s\-_]/g, '');
+  if (s.includes('phonepay') || s.includes('phonepe')) return 'UPI - PhonePe';
+  if (s.includes('gpay') || s.includes('googlepay')) return 'UPI - GPay';
+  if (s.includes('cash')) return 'Cash';
+  return null;
+}
+
+function normaliseCategory(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  const map = {
+    'operations': 'Operations',
+    'shop purchase': 'Shop Purchase',
+    'setup': 'Setup',
+    'bus': 'BUS',
+    'land dev': 'Land Dev',
+  };
+  return map[s] || null;
+}
+
+function isSummaryRow(name) {
+  const s = String(name || '').trim().toLowerCase();
+  return ['total', 'cash on hand', 'balance available', 'difference',
+          'cash in hand (sud)', 'moved to amma account', 'moved to solai account',
+          'in hand cash'].includes(s);
+}
+
+// Several headers in SAF.xlsx carry stray spaces (" Amount ", " Payment Mode ").
+// Trim every key so lookups below can use the clean name.
+function sheetRows(wb, name) {
+  const ws = wb.Sheets[name];
+  if (!ws) throw new Error(`Sheet "${name}" not found in the workbook`);
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true, cellDates: true });
+  return rows.map((r) => {
+    const clean = {};
+    for (const [k, v] of Object.entries(r)) clean[String(k).trim()] = v;
+    return clean;
+  });
+}
+
+/* ── Undo ──────────────────────────────────────────────────── */
+async function undo() {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [s] = await conn.query('SELECT id FROM sales WHERE note = ?', [TAG]);
+    if (s.length) {
+      const ids = s.map((r) => r.id);
+      await conn.query('DELETE FROM sale_items WHERE sale_id IN (?)', [ids]);
+      await conn.query('DELETE FROM audit_log WHERE entity = ? AND entity_id IN (?)', ['sale', ids]);
+      await conn.query('DELETE FROM sales WHERE id IN (?)', [ids]);
+    }
+    const [e] = await conn.query('DELETE FROM expenses WHERE note = ?', [TAG]);
+    const [f] = await conn.query('DELETE FROM funds WHERE note = ?', [TAG]);
+    await conn.commit();
+    console.log(`Removed ${s.length} sales, ${e.affectedRows} expenses, ${f.affectedRows} funds.`);
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/* ── Import ────────────────────────────────────────────────── */
+async function run(file) {
+  const wb = XLSX.readFile(file, { cellDates: true });
+  console.log(`Reading ${path.basename(file)} — sheets: ${wb.SheetNames.join(', ')}\n`);
+
+  const conn = await db.getConnection();
+  const skipped = [];
+
+  try {
+    // Admin user owns every migrated row.
+    const [[admin]] = await conn.query(
+      "SELECT id, name FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+    if (!admin) throw new Error('No admin user found — create one with npm run create-user first.');
+
+    // Lookup maps
+    const [pmRows] = await conn.query('SELECT id, name FROM payment_modes');
+    const pm = Object.fromEntries(pmRows.map((r) => [r.name, r.id]));
+    const [catRows] = await conn.query('SELECT id, name FROM expense_categories');
+    const cat = Object.fromEntries(catRows.map((r) => [r.name, r.id]));
+    const [accRows] = await conn.query("SELECT id, name FROM accounts ORDER BY id");
+    const bankAccountId = (accRows.find((a) => a.type !== 'cash') || accRows[0]).id;
+
+    // "Historical" item type for weekly sales with no item breakdown.
+    let [[hist]] = await conn.query("SELECT id FROM item_types WHERE name = 'Historical'");
+    if (!hist) {
+      const [r] = await conn.query(
+        "INSERT INTO item_types (name, display_order, is_active) VALUES ('Historical', 99, 1)");
+      hist = { id: r.insertId };
+      console.log('Created item type "Historical" for imported weekly sales.\n');
+    }
+
+    await conn.beginTransaction();
+
+    /* ── Expenses ── */
+    const expRows = sheetRows(wb, 'Expenses');
+    let expCount = 0;
+    for (const r of expRows) {
+      const date = toISODate(r['Date']);
+      const amount = toAmount(r['Amount']);
+      const head = String(r['Head'] || '').trim();
+      if (!date || !amount || amount < 0 || !head) {
+        if (head || amount || date) skipped.push(`Expense "${head || '(no head)'}" — missing date, amount or head`);
+        continue;
+      }
+      const catName = normaliseCategory(r['Category']) || 'Operations';
+      const pmName = normalisePaymentMode(r['Payment Mode']) || 'UPI - PhonePe';
+      const comments = r['Comments'] ? String(r['Comments']).slice(0, 200) : null;
+
+      await conn.query(
+        `INSERT INTO expenses
+           (exp_date, head, expense_category_id, amount, payment_mode_id, supplier_id,
+            done_by, note, source, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'manual', ?, ?)`,
+        [date, head.slice(0, 150), cat[catName], amount, pm[pmName],
+         r['Done By'] ? String(r['Done By']).trim().slice(0, 60) : null,
+         comments ? `${TAG} · ${comments}`.slice(0, 255) : TAG,
+         admin.id, `${date} 12:00:00`]
+      );
+      expCount++;
+    }
+    console.log(`Expenses: ${expCount} imported`);
+
+    /* ── Sales (weekly) ── */
+    const saleRows = sheetRows(wb, 'Sales');
+    let saleCount = 0;
+    for (const r of saleRows) {
+      if (isSummaryRow(r['S.NO'])) continue;
+      const date = toISODate(r['Date To']);
+      const amount = toAmount(r['Sales Amount']);
+      if (!date || !amount || amount < 0) continue;
+
+      const from = toISODate(r['Date From']);
+      const [res] = await conn.query(
+        `INSERT INTO sales (sale_date, payment_mode_id, total_amount, note, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [date, pm['Cash'], amount, TAG, admin.id, `${date} 12:00:00`]
+      );
+      await conn.query(
+        'INSERT INTO sale_items (sale_id, item_type_id, amount) VALUES (?, ?, ?)',
+        [res.insertId, hist.id, amount]
+      );
+      saleCount++;
+      if (!from) skipped.push(`Sale week ending ${date} — no start date in sheet`);
+    }
+    console.log(`Sales:    ${saleCount} weekly entries imported (item type "Historical")`);
+
+    /* ── Funds ── */
+    const fundRows = sheetRows(wb, 'Fund Source');
+    let fundCount = 0;
+    let fundOutCount = 0;
+    for (const r of fundRows) {
+      const name = r['Name'] ? String(r['Name']).trim() : null;
+      if (!name || isSummaryRow(name)) continue;
+      const date = toISODate(r['Date']);
+      const amount = toAmount(r['Amount']);
+      if (!date || !amount) {
+        if (amount) skipped.push(`Fund from ${name} (₹${amount}) — no date in sheet`);
+        continue;
+      }
+      // A negative figure in the sheet means money went back out to the contributor.
+      const direction = amount < 0 ? 'out' : 'in';
+      if (direction === 'out') fundOutCount++;
+      await conn.query(
+        `INSERT INTO funds (fund_date, contributor, direction, amount, account_id, note, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [date, name.slice(0, 60), direction, Math.abs(amount), bankAccountId, TAG, admin.id,
+         `${date} 12:00:00`]
+      );
+      fundCount++;
+    }
+    console.log(`Funds:    ${fundCount} entries imported` +
+      (fundOutCount ? ` (${fundOutCount} recorded as money out)` : ''));
+
+    await conn.commit();
+
+    /* ── Report ── */
+    const [[es]] = await conn.query('SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE is_deleted = 0');
+    const [[ss]] = await conn.query('SELECT COALESCE(SUM(total_amount),0) t FROM sales WHERE is_deleted = 0');
+    const [[fs]] = await conn.query(
+      "SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) t" +
+      ' FROM funds WHERE is_deleted = 0');
+    const fmt = (n) => '₹' + Number(n).toLocaleString('en-IN');
+
+    console.log('\nTotals now in the database');
+    console.log(`  Sales    ${fmt(ss.t)}`);
+    console.log(`  Expenses ${fmt(es.t)}`);
+    console.log(`  Funds net ${fmt(fs.t)}  (contributions in, less any taken out)`);
+
+    if (skipped.length) {
+      console.log(`\nSkipped ${skipped.length} row(s):`);
+      skipped.slice(0, 20).forEach((s) => console.log('  · ' + s));
+      if (skipped.length > 20) console.log(`  … and ${skipped.length - 20} more`);
+    }
+    console.log('\nDone. To reverse this import: npm run import-excel -- <file> --undo');
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/* ── Entry point ───────────────────────────────────────────── */
+(async () => {
+  const args = process.argv.slice(2);
+  const file = args.find((a) => !a.startsWith('--'));
+  const isUndo = args.includes('--undo');
+
+  if (isUndo) {
+    await undo();
+  } else {
+    if (!file) {
+      console.log('Usage: npm run import-excel -- "D:\\path\\to\\SAF.xlsx" [--undo]');
+      process.exit(1);
+    }
+    await run(file);
+  }
+  process.exit(0);
+})().catch((e) => {
+  console.error('\nImport failed:', e.message);
+  console.error('Nothing was saved — the transaction rolled back.');
+  process.exit(1);
+});
