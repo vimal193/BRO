@@ -10,6 +10,7 @@ app.get('/api/v1/health', (req, res) => res.json({ ok: true, app: 'BRO API' }));
 
 app.use('/api/v1', require('./routes/auth'));
 app.use('/api/v1', require('./routes/masters'));
+app.use('/api/v1', require('./routes/sales'));
 // Next: routes/sales.js, routes/expenses.js, routes/funds.js, routes/dashboard.js
 
 app.use((err, req, res, next) => {
