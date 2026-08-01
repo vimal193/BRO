@@ -3,7 +3,7 @@ import {
   LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
 } from 'recharts';
-import { api } from '../api';
+import { api, downloadFile } from '../api';
 
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 const short = (n) => (Math.abs(n) >= 1000 ? '₹' + Math.round(n / 1000) + 'k' : '₹' + n);
@@ -60,6 +60,22 @@ export default function Dashboard({ refreshKey }) {
   const [summary, setSummary] = useState(null);
   const [trend, setTrend] = useState(null);
   const [err, setErr] = useState('');
+  const [downloading, setDownloading] = useState(false);
+
+  const exportExcel = async () => {
+    setDownloading(true);
+    setErr('');
+    try {
+      await downloadFile(
+        `/export/excel?from=${from}&to=${to}`,
+        `BRO-export-${from}-to-${to}.xlsx`
+      );
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const applyPreset = (key) => {
     const [f, t] = presetRange(key);
@@ -91,6 +107,9 @@ export default function Dashboard({ refreshKey }) {
           <h2>Dashboard</h2>
           <div className="sub">{from && to ? prettyRange(from, to) : 'Pick a date range'}</div>
         </div>
+        <button className="primary" disabled={downloading || !from || !to} onClick={exportExcel}>
+          {downloading ? 'Preparing…' : 'Download Excel'}
+        </button>
       </div>
 
       <section className="panel rangepanel">

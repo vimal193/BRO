@@ -21,3 +21,26 @@ export async function api(path, options = {}) {
   if (!res.ok) throw new Error(data?.error?.message || 'Request failed');
   return data;
 }
+
+/**
+ * Fetch a binary response and save it to the user's device.
+ * A plain link can't be used here because the request needs the auth header.
+ */
+export async function downloadFile(path, filename) {
+  const res = await fetch(`/api/v1${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data?.error?.message || 'Download failed');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

@@ -57,7 +57,7 @@ export default function App() {
           {user.role === 'admin' && screen !== 'deleted' && (
             <button className="linkbtn" onClick={() => setScreen('deleted')}>Deleted</button>
           )}
-          <span className="who">{user.name} · {user.role}</span>
+          <span className="who">{user.name}</span>
           <button className="linkbtn" onClick={() => { setToken(null); setUser(null); }}>
             Logout
           </button>

@@ -1,0 +1,142 @@
+const router = require('express').Router();
+const XLSX = require('xlsx');
+const db = require('../db');
+const { requireAuth } = require('../middleware/auth');
+
+/* Column widths keep the downloaded sheet readable without manual resizing. */
+const widths = (arr) => arr.map((w) => ({ wch: w }));
+
+function addSheet(wb, name, rows, colWidths) {
+  const ws = XLSX.utils.json_to_sheet(rows);
+  if (colWidths) ws['!cols'] = widths(colWidths);
+  XLSX.utils.book_append_sheet(wb, ws, name);
+}
+
+/* ── GET /export/excel?from=&to= ───────────────────────────── */
+router.get('/export/excel', requireAuth, async (req, res, next) => {
+  try {
+    const { from, to } = req.query;
+    if (!from || !to) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION', message: 'from and to dates are required' },
+      });
+    }
+
+    /* Sales — one row per sale, with the item breakdown flattened into a column */
+    const [sales] = await db.query(
+      `SELECT s.sale_date AS 'Date',
+              COALESCE(GROUP_CONCAT(CONCAT(it.name, ' ', si.amount) ORDER BY si.id SEPARATOR ', '), '') AS 'Items',
+              s.total_amount AS 'Total',
+              pm.name AS 'Payment Mode',
+              COALESCE(s.note, '') AS 'Note',
+              u.name AS 'Entered By'
+         FROM sales s
+         JOIN payment_modes pm ON pm.id = s.payment_mode_id
+         JOIN users u ON u.id = s.created_by
+         LEFT JOIN sale_items si ON si.sale_id = s.id
+         LEFT JOIN item_types it ON it.id = si.item_type_id
+        WHERE s.is_deleted = 0 AND s.sale_date BETWEEN ? AND ?
+        GROUP BY s.id
+        ORDER BY s.sale_date, s.id`, [from, to]);
+
+    /* Expenses */
+    const [expenses] = await db.query(
+      `SELECT e.exp_date AS 'Date',
+              e.head AS 'Head',
+              ec.name AS 'Category',
+              COALESCE(sup.name, '') AS 'Supplier',
+              e.amount AS 'Amount',
+              pm.name AS 'Payment Mode',
+              COALESCE(e.done_by, '') AS 'Done By',
+              COALESCE(e.note, '') AS 'Note',
+              u.name AS 'Entered By'
+         FROM expenses e
+         JOIN expense_categories ec ON ec.id = e.expense_category_id
+         JOIN payment_modes pm ON pm.id = e.payment_mode_id
+         LEFT JOIN suppliers sup ON sup.id = e.supplier_id
+         JOIN users u ON u.id = e.created_by
+        WHERE e.is_deleted = 0 AND e.exp_date BETWEEN ? AND ?
+        ORDER BY e.exp_date, e.id`, [from, to]);
+
+    /* Monthly summary */
+    const [monthly] = await db.query(
+      `SELECT m.ym AS 'Month',
+              COALESCE(s.total, 0) AS 'Sales',
+              COALESCE(x.total, 0) AS 'Expenses',
+              COALESCE(s.total, 0) - COALESCE(x.total, 0) AS 'Net'
+         FROM (
+           SELECT DATE_FORMAT(sale_date, '%Y-%m') ym FROM sales
+            WHERE is_deleted = 0 AND sale_date BETWEEN ? AND ?
+           UNION
+           SELECT DATE_FORMAT(exp_date, '%Y-%m') FROM expenses
+            WHERE is_deleted = 0 AND exp_date BETWEEN ? AND ?
+         ) m
+         LEFT JOIN (
+           SELECT DATE_FORMAT(sale_date, '%Y-%m') ym, SUM(total_amount) total
+             FROM sales WHERE is_deleted = 0 AND sale_date BETWEEN ? AND ?
+            GROUP BY ym
+         ) s ON s.ym = m.ym
+         LEFT JOIN (
+           SELECT DATE_FORMAT(exp_date, '%Y-%m') ym, SUM(amount) total
+             FROM expenses WHERE is_deleted = 0 AND exp_date BETWEEN ? AND ?
+            GROUP BY ym
+         ) x ON x.ym = m.ym
+        ORDER BY m.ym`,
+      [from, to, from, to, from, to, from, to]);
+
+    /* By category */
+    const [byCategory] = await db.query(
+      `SELECT ec.name AS 'Category', COUNT(*) AS 'Entries', SUM(e.amount) AS 'Amount'
+         FROM expenses e
+         JOIN expense_categories ec ON ec.id = e.expense_category_id
+        WHERE e.is_deleted = 0 AND e.exp_date BETWEEN ? AND ?
+        GROUP BY ec.id, ec.name
+        ORDER BY SUM(e.amount) DESC`, [from, to]);
+
+    /* By supplier */
+    const [bySupplier] = await db.query(
+      `SELECT sup.name AS 'Supplier', COALESCE(sup.place, '') AS 'Place',
+              COUNT(*) AS 'Entries', SUM(e.amount) AS 'Amount'
+         FROM expenses e
+         JOIN suppliers sup ON sup.id = e.supplier_id
+        WHERE e.is_deleted = 0 AND e.exp_date BETWEEN ? AND ?
+        GROUP BY sup.id, sup.name, sup.place
+        ORDER BY SUM(e.amount) DESC`, [from, to]);
+
+    const totalSales = sales.reduce((s, r) => s + Number(r.Total), 0);
+    const totalExp = expenses.reduce((s, r) => s + Number(r.Amount), 0);
+
+    /* Cover sheet — what this file is and what it covers */
+    const cover = [
+      { Item: 'Business', Value: 'Solai Aqua Farms' },
+      { Item: 'Exported from', Value: 'BRO — Business Records & Operations' },
+      { Item: 'Period', Value: `${from} to ${to}` },
+      { Item: 'Generated on', Value: new Date().toISOString().slice(0, 16).replace('T', ' ') },
+      { Item: 'Generated by', Value: req.user.name },
+      { Item: '', Value: '' },
+      { Item: 'Total sales', Value: totalSales },
+      { Item: 'Total expenses', Value: totalExp },
+      { Item: 'Net', Value: totalSales - totalExp },
+      { Item: 'Sales entries', Value: sales.length },
+      { Item: 'Expense entries', Value: expenses.length },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    addSheet(wb, 'Summary', cover, [22, 30]);
+    addSheet(wb, 'Monthly', monthly, [12, 14, 14, 14]);
+    addSheet(wb, 'Sales', sales, [12, 40, 12, 16, 28, 16]);
+    addSheet(wb, 'Expenses', expenses, [12, 38, 20, 20, 12, 16, 14, 30, 16]);
+    addSheet(wb, 'By Category', byCategory, [22, 10, 14]);
+    if (bySupplier.length) addSheet(wb, 'By Supplier', bySupplier, [24, 16, 10, 14]);
+
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const filename = `BRO-export-${from}-to-${to}.xlsx`;
+
+    res.setHeader('Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buf);
+  } catch (err) { next(err); }
+});
+
+module.exports = router;
