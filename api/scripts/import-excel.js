@@ -25,25 +25,40 @@ const TAG = 'migrated from SAF.xlsx';
 
 /* ── Helpers ───────────────────────────────────────────────── */
 
-// Excel serial date or JS date → 'YYYY-MM-DD'
+/**
+ * Excel stores dates as a serial number: whole days since 1899-12-30.
+ * Converting that through a JavaScript Date is unsafe, because Date carries a
+ * timezone and any UTC/local conversion can push the value across midnight and
+ * report the previous day. So the serial is converted arithmetically instead —
+ * XLSX.SSF.parse_date_code returns the calendar parts directly, with no
+ * timezone involved at any point.
+ *
+ * Dates are read with cellDates disabled (see sheetRows) so they arrive here as
+ * numbers. The Date branch below exists only as a fallback for oddly formatted
+ * cells, and uses UTC getters for the same reason.
+ */
 function toISODate(v) {
   if (v == null || v === '') return null;
-  if (v instanceof Date) {
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
-  }
+  const pad = (n) => String(n).padStart(2, '0');
+
   if (typeof v === 'number') {
-    const parsed = XLSX.SSF.parse_date_code(v);
-    if (!parsed) return null;
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${parsed.y}-${pad(parsed.m)}-${pad(parsed.d)}`;
+    const p = XLSX.SSF.parse_date_code(v);
+    if (!p || !p.y) return null;
+    return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
   }
-  const d = new Date(v);
-  return isNaN(d) ? null : toISODate(d);
+
+  if (v instanceof Date) {
+    return `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`;
+  }
+
+  // "09-06-2024" or "09/06/2024" — day first, as written in the sheet
+  const m = String(v).trim().match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+
+  const iso = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : null;
 }
 
-// Returns a signed number. Callers decide whether a negative is meaningful:
-// expenses and sales reject them, funds treat them as money going out.
 function toAmount(v) {
   if (v == null || v === '') return null;
   const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
@@ -138,7 +153,9 @@ function isSummaryRow(name) {
 function sheetRows(wb, name) {
   const ws = wb.Sheets[name];
   if (!ws) throw new Error(`Sheet "${name}" not found in the workbook`);
-  const rows = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true, cellDates: true });
+  // cellDates is deliberately off: raw serial numbers are converted by
+  // toISODate without a timezone ever being applied.
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: null, raw: true });
   return rows.map((r) => {
     const clean = {};
     for (const [k, v] of Object.entries(r)) clean[String(k).trim()] = v;
@@ -159,6 +176,7 @@ async function undo() {
       await conn.query('DELETE FROM sales WHERE id IN (?)', [ids]);
     }
     const [e] = await conn.query('DELETE FROM expenses WHERE note = ?', [TAG]);
+    // Earlier versions of this script imported the Fund Source sheet; clear those too.
     const [f] = await conn.query('DELETE FROM funds WHERE note = ?', [TAG]);
     await conn.commit();
     console.log(`Removed ${s.length} sales, ${e.affectedRows} expenses, ${f.affectedRows} funds.`);
@@ -172,7 +190,7 @@ async function undo() {
 
 /* ── Import ────────────────────────────────────────────────── */
 async function run(file) {
-  const wb = XLSX.readFile(file, { cellDates: true });
+  const wb = XLSX.readFile(file);
   console.log(`Reading ${path.basename(file)} — sheets: ${wb.SheetNames.join(', ')}\n`);
 
   const conn = await db.getConnection();
@@ -202,6 +220,13 @@ async function run(file) {
       hist = { id: r.insertId };
       console.log('Created item type "Historical" for imported weekly sales.\n');
     }
+
+    // Show the first few dates as read, so an off-by-one is obvious immediately.
+    const preview = sheetRows(wb, 'Expenses').slice(0, 3)
+      .map((r) => `${toISODate(r['Date'])}  ${String(r['Head'] || '').slice(0, 28)}`);
+    console.log('First rows as read from the sheet:');
+    preview.forEach((p) => console.log('  ' + p));
+    console.log('Compare these against SAF.xlsx before trusting the rest.\n');
 
     await conn.beginTransaction();
 
@@ -282,47 +307,27 @@ async function run(file) {
     }
     console.log(`Sales:    ${saleCount} weekly entries imported (item type "Historical")`);
 
-    /* ── Funds ── */
-    const fundRows = sheetRows(wb, 'Fund Source');
-    let fundCount = 0;
-    let fundOutCount = 0;
-    for (const r of fundRows) {
-      const name = r['Name'] ? String(r['Name']).trim() : null;
-      if (!name || isSummaryRow(name)) continue;
-      const date = toISODate(r['Date']);
-      const amount = toAmount(r['Amount']);
-      if (!date || !amount) {
-        if (amount) skipped.push(`Fund from ${name} (₹${amount}) — no date in sheet`);
-        continue;
-      }
-      // A negative figure in the sheet means money went back out to the contributor.
-      const direction = amount < 0 ? 'out' : 'in';
-      if (direction === 'out') fundOutCount++;
-      await conn.query(
-        `INSERT INTO funds (fund_date, contributor, direction, amount, account_id, note, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [date, name.slice(0, 60), direction, Math.abs(amount), bankAccountId, TAG, admin.id,
-         `${date} 12:00:00`]
-      );
-      fundCount++;
-    }
-    console.log(`Funds:    ${fundCount} entries imported` +
-      (fundOutCount ? ` (${fundOutCount} recorded as money out)` : ''));
+    /* ── Funds ──
+     * Deliberately not imported. The Fund Source sheet records which person's
+     * money paid for each expense, so its monthly totals mirror the Expenses
+     * sheet to the rupee (correlation 0.99 across two years). Importing it as
+     * money coming in would double-count every rupee and make balances wrong.
+     * Real capital contributions are recorded in the app under Money → Record
+     * movement, from the go-live opening balance onward.
+     */
 
     await conn.commit();
 
     /* ── Report ── */
     const [[es]] = await conn.query('SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE is_deleted = 0');
     const [[ss]] = await conn.query('SELECT COALESCE(SUM(total_amount),0) t FROM sales WHERE is_deleted = 0');
-    const [[fs]] = await conn.query(
-      "SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) t" +
-      ' FROM funds WHERE is_deleted = 0');
+
     const fmt = (n) => '₹' + Number(n).toLocaleString('en-IN');
 
     console.log('\nTotals now in the database');
     console.log(`  Sales    ${fmt(ss.t)}`);
     console.log(`  Expenses ${fmt(es.t)}`);
-    console.log(`  Funds net ${fmt(fs.t)}  (contributions in, less any taken out)`);
+    console.log('\n  (Fund Source sheet not imported — it mirrors expenses; see note in this script)');
 
     if (skipped.length) {
       console.log(`\nSkipped ${skipped.length} row(s):`);

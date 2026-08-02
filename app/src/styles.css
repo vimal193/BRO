@@ -259,3 +259,45 @@ input, button { font-family: inherit; }
 .daterow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .daterow .fieldlabel { margin-top: 0; }
 .barfill.coral { background: var(--coral); }
+
+/* ── Money movement ── */
+.notice { background: var(--teal-soft); border-color: var(--teal); }
+.notice p { margin: 6px 0 12px; }
+
+.balancehead { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+.balanceamt { font-size: 28px; font-weight: 800; color: var(--teal-dark); font-variant-numeric: tabular-nums; }
+.balanceamt.neg { color: var(--coral); }
+
+.movegrid { display: flex; flex-direction: column; gap: 7px; }
+.movegrid > div { display: flex; justify-content: space-between; font-size: 13px; border-bottom: 1px dashed var(--line); padding-bottom: 6px; }
+.movegrid span { color: var(--mut); }
+
+.kindlist { display: flex; flex-direction: column; gap: 8px; }
+.kindbtn {
+  text-align: left; padding: 13px 15px; border-radius: 12px;
+  border: 1.5px solid var(--line); background: #fff; color: var(--ink);
+  font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.kindbtn.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+
+.ledgerrow {
+  display: grid; grid-template-columns: 88px 1fr 88px 88px 100px;
+  gap: 6px; padding: 8px 0; font-size: 13px; align-items: baseline;
+  border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.ledgerrow span:nth-child(n+3), .ledgerrow strong { text-align: right; }
+.ledgerrow.head {
+  font-size: 11px; font-weight: 800; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--mut); border-bottom: 1.5px solid var(--line);
+}
+.ledgerrow.opening, .ledgerrow.closing { background: var(--sand); font-weight: 700; }
+.ldesc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.reconcile { margin-top: 14px; border-radius: 12px; padding: 14px; }
+.reconcile.ok { background: #E8F3EC; color: #1E6B45; }
+.reconcile.off { background: #FCF3E3; color: #8A5A12; }
+
+@media (max-width: 620px) {
+  .ledgerrow { grid-template-columns: 72px 1fr 72px 84px; }
+  .ledgerrow span:nth-child(4) { display: none; }
+}

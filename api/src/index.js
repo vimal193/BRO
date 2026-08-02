@@ -14,6 +14,7 @@ app.use('/api/v1', require('./routes/sales'));
 app.use('/api/v1',require('./routes/expenses'));
 app.use('/api/v1',require('./routes/dashboard'));
 app.use('/api/v1', require('./routes/export'));
+app.use('/api/v1', require('./routes/money'));
 // Next: routes/sales.js, routes/expenses.js, routes/funds.js, routes/dashboard.js
 
 app.use((err, req, res, next) => {

@@ -6,6 +6,7 @@ import SalesList from './screens/SalesList';
 import AddExpense from './screens/AddExpense';
 import ExpensesList from './screens/ExpensesList';
 import Dashboard from './screens/Dashboard';
+import Money from './screens/Money';
 import DeletedItems from './screens/DeletedItems';
 
 const TABS = [
@@ -13,6 +14,7 @@ const TABS = [
   { id: 'sales', label: 'Sales' },
   { id: 'expenses', label: 'Expenses' },
   { id: 'dashboard', label: 'Dashboard', adminOnly: true },
+  { id: 'money', label: 'Money', adminOnly: true },
 ];
 
 export default function App() {
@@ -142,6 +144,8 @@ export default function App() {
         )}
 
         {screen === 'dashboard' && <Dashboard refreshKey={refreshKey} />}
+
+        {screen === 'money' && <Money showToast={showToast} />}
 
         {screen === 'deleted' && (
           <DeletedItems
