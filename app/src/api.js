@@ -1,4 +1,10 @@
-// Minimal API client. Token kept in memory + sessionStorage survives refresh.
+/**
+ * In development the Vite proxy forwards /api to localhost:3000, so the base is
+ * empty and requests stay same-origin. In production the API lives on Railway,
+ * and VITE_API_URL supplies its address at build time.
+ */
+const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
 let token = sessionStorage.getItem('bro_token') || null;
 
 export function setToken(t) {
@@ -8,7 +14,7 @@ export function setToken(t) {
 }
 
 export async function api(path, options = {}) {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -17,17 +23,22 @@ export async function api(path, options = {}) {
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
+
+  if (res.status === 401) {
+    setToken(null);           // expired or invalid — drop it so the app shows login
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message || 'Request failed');
   return data;
 }
 
 /**
- * Fetch a binary response and save it to the user's device.
- * A plain link can't be used here because the request needs the auth header.
+ * Fetch a binary response and save it. A plain link can't be used because the
+ * request needs the Authorization header.
  */
 export async function downloadFile(path, filename) {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {
