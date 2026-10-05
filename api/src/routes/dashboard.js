@@ -190,4 +190,62 @@ router.get('/dashboard/trend', requireAuth, requireAdmin, async (req, res, next)
   } catch (err) { next(err); }
 });
 
+// Daily summary for both roles; dates are inclusive.
+router.get('/dashboard/daily-summary', requireAuth, async (req, res, next) => {
+  const { from, to } = req.query;
+  const validDate = (value) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  if (!validDate(from) || !validDate(to) || from > to) {
+    return res.status(400).json({
+      error: { code: 'VALIDATION', message: 'Provide valid from and to dates (YYYY-MM-DD), with from on or before to' },
+    });
+  }
+
+  try {
+    // Aggregate independently before combining, so sales and expenses cannot multiply each other.
+    const [rows] = await db.query(
+      `SELECT DATE_FORMAT(d, '%Y-%m-%d') AS date,
+              SUM(sales) AS sales, SUM(expenses) AS expenses
+         FROM (
+           SELECT sale_date AS d, SUM(total_amount) AS sales, 0 AS expenses
+             FROM sales WHERE is_deleted = 0 AND sale_date BETWEEN ? AND ?
+            GROUP BY sale_date
+           UNION ALL
+           SELECT exp_date AS d, 0 AS sales, SUM(amount) AS expenses
+             FROM expenses WHERE is_deleted = 0 AND exp_date BETWEEN ? AND ?
+            GROUP BY exp_date
+         ) daily
+        GROUP BY d ORDER BY d`, [from, to, from, to]);
+
+    const byDate = new Map(rows.map(row => [row.date, row]));
+    const daily = [];
+    let salesCents = 0;
+    let expensesCents = 0;
+    const cursor = new Date(`${from}T00:00:00Z`);
+    const end = new Date(`${to}T00:00:00Z`);
+    while (cursor <= end) {
+      const date = cursor.toISOString().slice(0, 10);
+      const row = byDate.get(date);
+      const sales = Math.round(Number(row?.sales || 0) * 100);
+      const expenses = Math.round(Number(row?.expenses || 0) * 100);
+      salesCents += sales;
+      expensesCents += expenses;
+      daily.push({ date, sales: sales / 100, expenses: expenses / 100, net: (sales - expenses) / 100 });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    res.json({
+      from, to, daily,
+      totals: {
+        sales: salesCents / 100,
+        expenses: expensesCents / 100,
+        net: (salesCents - expensesCents) / 100,
+      },
+    });
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

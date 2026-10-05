@@ -143,15 +143,39 @@ input, button { font-family: inherit; }
 
 /* ── Tabs ── */
 .tabbar {
+  overflow-x: auto;
   display: flex; gap: 4px; background: #fff; padding: 0 20px;
   border-bottom: 1.5px solid var(--line);
 }
 .tab {
+  flex-shrink: 0; white-space: nowrap;
   background: none; border: none; padding: 12px 18px; cursor: pointer;
   font-size: 15px; font-weight: 700; color: var(--mut);
   border-bottom: 3px solid transparent; margin-bottom: -1.5px;
 }
 .tab.on { color: var(--teal-dark); border-bottom-color: var(--teal); }
+
+/* Daily summary */
+.daily-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.daily-filters label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.daily-filters input, .daily-filters select {
+  width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 14px;
+}
+.daily-table-wrap { overflow-x: auto; }
+.daily-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.daily-table caption { text-align: left; color: var(--mut); padding-bottom: 12px; }
+.daily-table th, .daily-table td { padding: 12px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; }
+.daily-table th:first-child { text-align: left; }
+.daily-table tbody th { font-weight: 400; }
+.daily-table thead { background: #fff; }
+.daily-table tfoot { background: var(--teal-soft); font-weight: 700; }
+.daily-empty { margin-bottom: 12px; }
+@media (max-width: 620px) {
+  .daily-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .daily-filters > div:first-child { grid-column: 1 / -1; }
+  .daily-table { font-size: 13px; }
+}
 .chiprow.tabs { margin-bottom: 16px; }
 
 /* ── Coral variants for expense screens ── */
