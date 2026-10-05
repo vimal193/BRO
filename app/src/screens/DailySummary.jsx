@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 
 const iso = (date) => {
@@ -31,6 +31,87 @@ const displayDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(
   day: '2-digit', month: 'short', year: 'numeric',
 });
 
+async function loadDailyTransactions(kind, date, signal) {
+  const records = [];
+  let page = 1;
+  while (!signal.aborted) {
+    const query = new URLSearchParams({ from: date, to: date, limit: '100', page: String(page) });
+    const data = await api(`/${kind}?${query}`, { signal });
+    records.push(...data[kind]);
+    if (records.length >= data.total) return records;
+    if (!data[kind].length) throw new Error('Unable to load all transactions. Please retry.');
+    page += 1;
+  }
+  return records;
+}
+
+function DayTransactions({ date }) {
+  const [transactions, setTransactions] = useState(null);
+  const [err, setErr] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setTransactions(null);
+    setErr('');
+    Promise.all([
+      loadDailyTransactions('sales', date, controller.signal),
+      loadDailyTransactions('expenses', date, controller.signal),
+    ])
+      .then(([sales, expenses]) => {
+        if (!controller.signal.aborted) setTransactions({ sales, expenses });
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setErr(error.message);
+          controller.abort();
+        }
+      });
+    return () => controller.abort();
+  }, [date, retry]);
+
+  return (
+    <div id={`transactions-${date}`} className="daily-transactions" aria-label={`Transactions for ${displayDate(date)}`}>
+      {err ? <p className="error" role="alert">{err} <button className="linkbtn" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>
+        : !transactions ? <p className="hint" role="status">Loading transactions...</p>
+          : <>
+            <section>
+              <h3>Sales ({transactions.sales.length})</h3>
+              {!transactions.sales.length && <p className="hint">No sales recorded.</p>}
+              <ul className="daily-transaction-list">
+                {transactions.sales.map((sale) => (
+                  <li key={sale.id}>
+                    <div className="daily-transaction-description">
+                      <strong>{sale.summary || 'Sale'}</strong>
+                      <div className="rowsub">{sale.payment_mode_name} - {sale.created_by_name}</div>
+                      {sale.note && <div className="rowsub">{sale.note}</div>}
+                    </div>
+                    <span className="daily-transaction-amount">{money.format(sale.total_amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section>
+              <h3>Expenses ({transactions.expenses.length})</h3>
+              {!transactions.expenses.length && <p className="hint">No expenses recorded.</p>}
+              <ul className="daily-transaction-list">
+                {transactions.expenses.map((expense) => (
+                  <li key={expense.id}>
+                    <div className="daily-transaction-description">
+                      <strong>{expense.head}</strong>
+                      <div className="rowsub">{[expense.category_name, expense.supplier_name, expense.payment_mode_name, expense.created_by_name].filter(Boolean).join(' - ')}</div>
+                      {expense.note && <div className="rowsub">{expense.note}</div>}
+                    </div>
+                    <span className="daily-transaction-amount">{money.format(expense.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>}
+    </div>
+  );
+}
+
 export default function DailySummary({ refreshKey }) {
   const [preset, setPreset] = useState('thismonth');
   const [range, setRange] = useState(() => presetRange('thismonth'));
@@ -38,11 +119,13 @@ export default function DailySummary({ refreshKey }) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [retry, setRetry] = useState(0);
+  const [expandedDate, setExpandedDate] = useState(null);
   const { from, to } = range;
   const validRange = Boolean(from && to && from <= to);
 
   useEffect(() => {
     setSummary(null);
+    setExpandedDate(null);
     setErr('');
     if (!validRange) {
       setLoading(false);
@@ -108,12 +191,23 @@ export default function DailySummary({ refreshKey }) {
               <thead><tr><th scope="col">Date</th><th scope="col">Sales</th><th scope="col">Expenses</th><th scope="col">Net</th></tr></thead>
               <tbody>
                 {currentSummary.daily.map((row) => (
-                  <tr key={row.date}>
-                    <th scope="row">{displayDate(row.date)}</th>
+                  <Fragment key={row.date}>
+                  <tr>
+                    <th scope="row">
+                      <button className="daily-date-button" aria-expanded={expandedDate === row.date}
+                        aria-controls={expandedDate === row.date ? `transactions-${row.date}` : undefined}
+                        onClick={() => setExpandedDate((current) => current === row.date ? null : row.date)}>
+                        {displayDate(row.date)}
+                      </button>
+                    </th>
                     <td>{money.format(row.sales)}</td>
                     <td>{money.format(row.expenses)}</td>
                     <td className={row.net < 0 ? 'neg' : 'pos'}>{money.format(row.net)}</td>
                   </tr>
+                  {expandedDate === row.date && (
+                    <tr className="daily-detail-row"><td colSpan={4}><DayTransactions key={row.date} date={row.date} /></td></tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
               <tfoot><tr>

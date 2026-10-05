@@ -171,6 +171,20 @@ input, button { font-family: inherit; }
 .daily-table thead { background: #fff; }
 .daily-table tfoot { background: var(--teal-soft); font-weight: 700; }
 .daily-empty { margin-bottom: 12px; }
+.daily-date-button {
+  border: 0; background: none; padding: 6px 0; color: var(--teal-dark);
+  font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.daily-date-button:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+.daily-date-button[aria-expanded="true"] { font-weight: 700; }
+.daily-table .daily-detail-row > td { text-align: left; white-space: normal; background: #fff; padding: 16px 10px; }
+.daily-transactions { display: grid; gap: 20px; }
+.daily-transactions h3 { font-size: 14px; margin-bottom: 10px; }
+.daily-transaction-list { list-style: none; padding: 0; }
+.daily-transaction-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.daily-transaction-description { min-width: 0; overflow-wrap: anywhere; }
+.daily-transaction-description strong { font-size: 13px; }
+.daily-transaction-amount { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 620px) {
   .daily-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .daily-filters > div:first-child { grid-column: 1 / -1; }
