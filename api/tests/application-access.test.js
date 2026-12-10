@@ -92,7 +92,10 @@ test('shared login enforces independent BRO and TMS access', async (t) => {
     assert.equal((await request('/tms/transactions/contributions', 1, { method: 'POST', body: '{}' })).status, 403);
     assert.equal((await request('/tms/transactions/bootstrap', 2)).status, 200);
     assert.equal((await request('/tms/masters/expense-types', 1, { method: 'POST', body: JSON.stringify({ name: 'Blocked' }) })).status, 403);
-    assert.equal((await request('/tms/masters/expense-types', 2)).status, 200);
+    assert.equal((await request('/tms/masters/expense-types', 2)).status, 403);
+    assert.equal((await request('/tms/masters/expense-categories', 2)).status, 403);
+    assert.equal((await request('/tms/masters/employees', 2)).status, 403);
+    assert.equal((await request('/tms/masters/contributors', 2)).status, 200);
     const result = await request('/tms/dashboard?from=2026-01-01&to=2026-02-28', 2);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.totals, { contributions: 100.1, expenses: 30.05, net: 70.05 });

@@ -11,8 +11,8 @@ const contactFields = [
 ];
 const noteField = { key: 'note', label: 'Notes', type: 'textarea', maxLength: 255 };
 export const TEMPLE_MASTERS = {
-  'expense-types': { title: 'Expense Types', singular: 'Expense Type', fields: orderedFields },
-  'expense-categories': { title: 'Expense Categories', singular: 'Expense Category', fields: orderedFields },
+  'expense-types': { title: 'Expense Types', singular: 'Expense Type', fields: orderedFields, adminOnly: true },
+  'expense-categories': { title: 'Expense Categories', singular: 'Expense Category', fields: orderedFields, adminOnly: true },
   contributors: { title: 'Contributors', singular: 'Contributor', fields: [
     ...contactFields,
     { key: 'address', label: 'Address', type: 'textarea', maxLength: 255 },
@@ -20,7 +20,7 @@ export const TEMPLE_MASTERS = {
     { key: 'commitment_start_month', label: 'Contribution Start Month', type: 'month' },
     noteField,
   ] },
-  employees: { title: 'Employees', singular: 'Employee', fields: [
+  employees: { title: 'Employees', singular: 'Employee', adminOnly: true, fields: [
     ...contactFields,
     { key: 'designation', label: 'Designation', maxLength: 80 },
     { key: 'monthly_salary', label: 'Monthly Salary', type: 'number', step: '0.01', max: 9999999999.99, default: 0, required: true },

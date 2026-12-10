@@ -284,8 +284,9 @@ filters, add/edit forms, and an Active checkbox. Contributor fields include phon
 address, optional monthly commitment/start month, and notes. Employee fields
 include designation, phone, salary, joining/leaving dates, and notes. Types and
 categories have names and display order. Deactivation preserves transaction
-references; no hard-delete endpoint exists. Admins and managers can maintain
-masters. The login screen retains the original BRO branding.
+references; no hard-delete endpoint exists. Expense Types, Expense Categories,
+and Employees are now admin-only. Admins and managers can maintain Contributors.
+The login screen retains the original BRO branding.
 
 Implementation:
 - `app/src/screens/TempleWorkspace.jsx`: TMS navigation.
@@ -376,8 +377,46 @@ already-applied migration behavior. Final release API checks and frontend build
 passed. Existing BRO users are backfilled into bro_user_access; the intended
 administrator still needs an explicit production temple_user_access grant.
 
-Release is being prepared from main, whose remote currently points to commit
-26ebfd7 (daily transaction details). Railway CLI authentication expired and the
-user is signing in again. Deployment and production TMS access are not yet
-verified. Do not treat local access grants or local test entries as production
-data: the deployment creates schema/seeds, not a copy of local transactions.
+Release completed on 2026-12-10 from main at commit f8c0084
+(`Add Nagarani TMS with shared login and isolated temple records`). The user
+renewed Railway CLI authentication; this checkout is linked to the existing BRO
+project's production/BRO API service.
+
+Production results:
+- Railway deployment 343f3d5f-7cbd-4939-a295-40d2d9327ca4 reported SUCCESS.
+- Deployment logs confirmed migrations 006 and 007 applied successfully before
+  the API started. Migration 005 was excluded and remains locally untracked.
+- Vercel serves the new bundle with TMS branding, master screens, and transactions.
+- Frontend: https://bro-eight-teal.vercel.app
+- API: https://bro-production-9130.up.railway.app
+- The grant-app-access script ran inside the deployed API over Railway SSH and
+  granted TMS admin to the user's existing production login. A read-only
+  `/users/me` check confirmed BRO admin and TMS admin memberships.
+- Authenticated read-only checks returned HTTP 200 for BRO masters/sales, all four
+  TMS masters, transaction bootstrap, dashboard, contributions, and expenses.
+  Public health and the Vercel-origin CORS preflight also passed.
+
+No production PIN was changed or printed. Smoke checks used a short-lived token
+generated inside the API container, never printed. No test financial transactions
+were written to production. Local contributors, employees, and test entries were
+not copied; the deployment creates schema/seeds and the explicit admin grant.
+Users should reload or sign out/in to refresh application memberships. Visual
+browser checks and the user's final production confirmation remain pending.
+
+The initial release result was recorded after f8c0084 and is included in the
+subsequent manager-permission update.
+
+## Manager Master Permissions
+
+The user requested that managers not have access to Expense Types, Expense
+Categories, or Employees. Those three master tabs are hidden from managers and
+their master APIs reject GET/POST/PUT requests from non-admins with HTTP 403.
+Contributors, Contributions, Expenses, and Dashboard remain available to managers.
+Expense entry still receives the type/category/employee options it needs through
+transaction bootstrap; this does not grant master-management access. A previously
+selected restricted master view falls back to Dashboard after losing admin role.
+Admin access and BRO behavior are unchanged. No migration is required.
+
+Validation: production build and 49 automated checks passed (30 API, 19 frontend),
+including denied manager reads/writes and navigation restrictions. The update is
+being released to production; the final deployment result is recorded separately.

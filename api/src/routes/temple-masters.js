@@ -16,8 +16,8 @@ const contact = { phone: z.string().trim().regex(/^\d{10,15}$/, 'Phone must cont
 
 // SQL identifiers come only from this fixed registry, never request input.
 const masters = {
-  'expense-types': { table: 'temple_expense_types', schema: orderedSchema, order: 'display_order, name, id' },
-  'expense-categories': { table: 'temple_expense_categories', schema: orderedSchema, order: 'display_order, name, id' },
+  'expense-types': { table: 'temple_expense_types', schema: orderedSchema, order: 'display_order, name, id', adminOnly: true },
+  'expense-categories': { table: 'temple_expense_categories', schema: orderedSchema, order: 'display_order, name, id', adminOnly: true },
   contributors: {
     table: 'temple_contributors', order: 'name, id',
     schema: z.object({ ...common, name: common.name.max(100), ...contact, address: optionalText(255),
@@ -26,7 +26,7 @@ const masters = {
     }).strict(),
   },
   employees: {
-    table: 'temple_employees', order: 'name, id',
+    table: 'temple_employees', order: 'name, id', adminOnly: true,
     schema: z.object({ ...common, name: common.name.max(100), ...contact, designation: optionalText(80),
       monthly_salary: money.default(0), joined_on: date.nullable().optional().default(null), left_on: date.nullable().optional().default(null),
     }).strict().refine((value) => !value.joined_on || !value.left_on || value.left_on >= value.joined_on,
@@ -39,6 +39,9 @@ router.use('/:kind', (req, res, next) => {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Unknown temple master' } });
   }
   req.templeMaster = masters[req.params.kind];
+  if (req.templeMaster.adminOnly && req.user.role !== 'admin') {
+    return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Only admins can access this master' } });
+  }
   next();
 });
 

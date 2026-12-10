@@ -64,7 +64,7 @@ function fixture() {
   }, mod);
   const app = express();
   app.use(express.json());
-  app.use('/masters', (req, res, next) => { req.user = { id: 7, role: 'manager' }; next(); }, mod.exports);
+  app.use('/masters', (req, res, next) => { req.user = { id: 7, role: req.headers['x-role'] || 'admin' }; next(); }, mod.exports);
   app.use((err, req, res, next) => res.status(500).json({ error: { message: 'Save failed' } }));
   return { app, queries, get audits() { return audits; }, get rollbacks() { return rollbacks; }, failAudit() { auditFailure = true; } };
 }
@@ -74,9 +74,9 @@ test('TMS master entry validates and audits all four master types', async (t) =>
   const server = f.app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const request = async (route, body, method = 'POST') => {
+  const request = async (route, body, method = 'POST', role = 'admin') => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/masters${route}`, {
-      method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers: { 'Content-Type': 'application/json', 'x-role': role }, body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
   };
@@ -129,6 +129,19 @@ test('TMS master entry validates and audits all four master types', async (t) =>
   await t.test('duplicate named types return 409 and retain existing data', async () => {
     assert.equal((await request('/expense-types', { name: 'updated' })).status, 409);
     assert.equal((await request('/expense-types', undefined, 'GET')).body.records.length, 1);
+  });
+  await t.test('managers cannot read or write restricted masters but can maintain contributors', async () => {
+    const before = f.queries.length;
+    for (const kind of ['expense-types', 'expense-categories', 'employees']) {
+      assert.equal((await request('/' + kind, undefined, 'GET', 'manager')).status, 403);
+      assert.equal((await request('/' + kind, { name: 'Blocked' }, 'POST', 'manager')).status, 403);
+      assert.equal((await request('/' + kind + '/1', { name: 'Blocked' }, 'PUT', 'manager')).status, 403);
+    }
+    assert.equal(f.queries.length, before);
+    assert.equal((await request('/contributors', undefined, 'GET', 'manager')).status, 200);
+    const created = await request('/contributors', { name: 'Manager Contributor' }, 'POST', 'manager');
+    assert.equal(created.status, 201);
+    assert.equal((await request('/contributors/' + created.body.record.id, { name: 'Edited by Manager' }, 'PUT', 'manager')).status, 200);
   });
   await t.test('changes and audit entries commit together; audit failures roll back', async () => {
     assert(f.audits.length > 0);
