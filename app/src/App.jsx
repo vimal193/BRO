@@ -9,6 +9,64 @@ import Dashboard from './screens/Dashboard';
 import Money from './screens/Money';
 import DeletedItems from './screens/DeletedItems';
 import DailySummary from './screens/DailySummary';
+import TempleWorkspace from './screens/TempleWorkspace';
+
+const APPLICATIONS = {
+  bro: { name: 'BRO', title: 'Solai Aqua Farms' },
+  tms: { name: 'TMS', title: 'Nagarani Temple Management' },
+};
+
+function AppHeader({ user, activeApp, onSwitch, onLogout, children }) {
+  const brand = APPLICATIONS[activeApp];
+  return (
+    <header className="topbar application-header">
+      <div className="application-brand"><div className="brand">{brand.name}</div><div className="sub">{brand.title}</div></div>
+      {user.apps.length > 1 && (
+        <div className="application-switcher">
+          <label htmlFor="application-switch">Application</label>
+          <select id="application-switch" value={activeApp} onChange={(event) => onSwitch(event.target.value)}>
+            {user.apps.map((app) => <option key={app.id} value={app.id}>{APPLICATIONS[app.id].name} - {APPLICATIONS[app.id].title}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="topright">{children}<span className="who">{user.name}</span><button className="linkbtn" onClick={onLogout}>Logout</button></div>
+    </header>
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [activeApp, setActiveApp] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [sessionError, setSessionError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/users/me', { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setUser(data.user); })
+      .catch((error) => { if (!controller.signal.aborted && error.message !== 'Login required' && !error.message.startsWith('Session expired')) setSessionError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    return () => controller.abort();
+  }, []);
+
+  const logout = () => { setToken(null); setUser(null); setActiveApp(null); setSessionError(''); };
+  if (checking) return <p className="hint pad" role="status">Loading...</p>;
+  if (!user) return <Login sessionError={sessionError} onLogin={(profile) => { setUser(profile); setActiveApp(null); setSessionError(''); }} />;
+  const apps = (user.apps || []).filter((app) => APPLICATIONS[app.id]);
+  if (!apps.length) return <div className="content"><p role="alert">No application access assigned.</p><button className="linkbtn" onClick={logout}>Logout</button></div>;
+  const remembered = sessionStorage.getItem(`active_app_${user.id}`);
+  const selected = apps.find((app) => app.id === (activeApp || remembered)) || apps[0];
+  const switchApp = (id) => {
+    if (!apps.some((app) => app.id === id)) return;
+    setActiveApp(id);
+    sessionStorage.setItem(`active_app_${user.id}`, id);
+  };
+  const profile = { ...user, apps, role: selected.role };
+  const header = { user: profile, activeApp: selected.id, onSwitch: switchApp, onLogout: logout };
+  return selected.id === 'bro'
+    ? <BroApp key={`${user.id}-bro`} {...header} />
+    : <div className="page" key={`${user.id}-tms`}><AppHeader {...header} /><TempleWorkspace user={profile} /></div>;
+}
 
 const TABS = [
   { id: 'home', label: 'Home' },
@@ -19,24 +77,24 @@ const TABS = [
   { id: 'money', label: 'Money', adminOnly: true },
 ];
 
-export default function App() {
-  const [user, setUser] = useState(null);
+function BroApp({ user, activeApp, onSwitch, onLogout }) {
   const [masters, setMasters] = useState(null);
   const [screen, setScreen] = useState('home');
   const [editing, setEditing] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState('');
+  const [masterError, setMasterError] = useState('');
 
   useEffect(() => {
-    api('/users/me').then((d) => setUser(d.user)).catch(() => {});
+    const controller = new AbortController();
+    api('/masters/bootstrap', { signal: controller.signal }).then((data) => {
+      if (!controller.signal.aborted) setMasters(data);
+    }).catch((error) => { if (!controller.signal.aborted) setMasterError(error.message); });
+    return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    if (user) api('/masters/bootstrap').then(setMasters).catch(console.error);
-  }, [user]);
-
   // Called after a supplier is created inline, so the picker shows it immediately.
-  const reloadMasters = () => api('/masters/bootstrap').then(setMasters).catch(console.error);
+  const reloadMasters = () => api('/masters/bootstrap').then(setMasters).catch((error) => setMasterError(error.message));
 
   const showToast = (msg) => {
     setToast(msg);
@@ -44,29 +102,20 @@ export default function App() {
   };
   const refresh = () => setRefreshKey((k) => k + 1);
 
-  if (!user) return <Login onLogin={setUser} />;
-  if (!masters) return <div className="page"><p className="hint pad">Loading…</p></div>;
+  if (!masters) return <div className="page"><AppHeader {...{ user, activeApp, onSwitch, onLogout }} /><main className="content">{masterError
+    ? <p className="error" role="alert">{masterError} <button className="linkbtn" onClick={() => { setMasterError(''); reloadMasters(); }}>Retry</button></p>
+    : <p className="hint" role="status">Loading...</p>}</main></div>;
 
   const tabs = TABS.filter((t) => !t.adminOnly || user.role === 'admin');
   const showTabs = tabs.some((t) => t.id === screen);
 
   return (
     <div className="page">
-      <header className="topbar">
-        <div>
-          <div className="brand">BRO</div>
-          <div className="sub">Solai Aqua Farms</div>
-        </div>
-        <div className="topright">
+      <AppHeader {...{ user, activeApp, onSwitch, onLogout }}>
           {user.role === 'admin' && screen !== 'deleted' && (
             <button className="linkbtn" onClick={() => setScreen('deleted')}>Deleted</button>
           )}
-          <span className="who">{user.name}</span>
-          <button className="linkbtn" onClick={() => { setToken(null); setUser(null); }}>
-            Logout
-          </button>
-        </div>
-      </header>
+      </AppHeader>
 
       {showTabs && (
         <nav className="tabbar">
@@ -164,7 +213,7 @@ export default function App() {
   );
 }
 
-function Login({ onLogin }) {
+function Login({ onLogin, sessionError }) {
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
@@ -203,7 +252,7 @@ function Login({ onLogin }) {
           onChange={(e) => setPin(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
-        {err && <div className="error">{err}</div>}
+        {(err || sessionError) && <div className="error" role="alert">{err || sessionError}</div>}
         <button className="primary" disabled={busy || !phone || !pin} onClick={submit}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>

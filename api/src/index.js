@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const { requireAuth, requireApplication } = require('./middleware/auth');
 
 const app = express();
 
@@ -31,6 +32,9 @@ app.get('/api/v1/health', (req, res) =>
   res.json({ ok: true, app: 'BRO API', env: process.env.NODE_ENV || 'development' }));
 
 app.use('/api/v1', require('./routes/auth'));
+app.use('/api/v1/tms', requireAuth, requireApplication('tms'), require('./routes/temple'));
+// All existing BRO routes share an application guard in addition to their role checks.
+app.use('/api/v1', requireAuth, requireApplication('bro'));
 app.use('/api/v1', require('./routes/masters'));
 app.use('/api/v1', require('./routes/sales'));
 app.use('/api/v1', require('./routes/expenses'));
@@ -54,4 +58,7 @@ app.use((err, req, res, next) => {
 
 // Railway supplies PORT; binding 0.0.0.0 is required for it to route traffic.
 const port = process.env.PORT || 3000;
-app.listen(port, '0.0.0.0', () => console.log(`BRO API listening on ${port}`));
+if (require.main === module) {
+  app.listen(port, '0.0.0.0', () => console.log(`BRO API listening on ${port}`));
+}
+module.exports = app;

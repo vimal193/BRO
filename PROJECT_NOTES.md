@@ -1,6 +1,6 @@
 # BRO Project Notes
 
-Last updated: 2026-10-05 (Asia/Calcutta).
+Last updated: 2026-12-10 (Africa/Johannesburg).
 
 ## Purpose and Structure
 
@@ -123,8 +123,8 @@ view. The existing `/sales` and `/expenses` endpoints accept identical `from`
 and `to` dates and already exclude deleted records. The page loads every page
 of results (100 per request), supports retry and empty lists, and cancels requests
 when details close or the selection changes. Period changes close the details.
-No API or migration changes were needed. This addition has not been deployed or
-confirmed by the user yet.
+No API or migration changes were needed. The user subsequently confirmed that
+transaction expansion was working in production.
 
 Verification: production build and focused component checks passed, covering
 multi-page loading, empty results, pagination errors, expand/collapse, rendered
@@ -132,7 +132,252 @@ transaction details, retry, and cancellation. Browser and live-data verification
 are still pending. The frontend preview was started at `http://127.0.0.1:5173/`;
 the API must be running separately to log in and load records.
 
-The original Daily Summary is deployed; transaction expansion is a local addition. Read these
+Daily Summary and transaction expansion are deployed. Read these
 notes and check the current files and Git status before continuing. Earlier chat
 history was unavailable, so these notes record only this session's findings and
 confirmed work. Update this file after future meaningful changes or deployments.
+
+## Temple Management: Database Foundation
+
+The user requested a simple temple module in the same app and database, with
+separate temple records and login-based screens. Existing BRO workflows must
+continue unchanged. Required masters: expense types (Flower, Oil, etc.), expense
+categories (Daily Pooja, Weekly, Pournami, Annual Celebration, Deepavali),
+contributors, and employees. Required transactions: contributions received,
+regular expenses including salaries, and periodic pooja expenses. Required
+reports: category-wise expenses and month-wise trends, with month/year/custom
+period views.
+
+Added `api/migrations/006_temple_schema.sql` with ten temple-prefixed tables:
+`temple_user_access`, `temple_expense_types`, `temple_expense_categories`,
+`temple_payment_modes`, `temple_contributors`, `temple_employees`,
+`temple_events`, `temple_contributions`, `temple_expenses`, `temple_audit_log`.
+Only the existing `users` table is referenced, for shared login identity. Temple
+access uses admin and manager roles, explicitly assigned and independent of BRO's
+admin/staff roles. The default temple role is manager. No access is
+granted automatically. This migration does not modify existing tables or data.
+
+The migration seeds initial expense types/categories and separate temple payment
+modes. Contributions store payment date separately from contribution month;
+multiple receipts in a month support partial or advance payments. Optional
+employee/month references support salary payments. Event expenses must match
+their event's category. Money uses DECIMAL(12,2), transactions/events use soft
+deletion, and reporting date/category indexes are included. Master records are
+deactivated with `is_active` rather than deleted. Month fields represent the
+first day of a month.
+
+The user reported successfully applying migrations 006/007 and granting their
+existing login TMS admin access locally, then confirmed admin login and app
+switching worked. Production deployment of TMS has not been confirmed. Shared login,
+application access checks, switching, and a read-only TMS dashboard were later
+implemented locally (see below). The four master APIs/screens and temple master
+audit writes were subsequently added. Transaction APIs and entry screens still
+need implementation. The schema stores actual payments, not
+automatically generated monthly expenses. Historical commitment/salary rates,
+scheduled expense templates, and account balances/transfers are not implemented.
+Reports must exclude deleted transactions and count each event-linked payment
+once. The API must validate positive amounts, valid date ranges, month fields,
+and monthly contribution requirements.
+
+Validation: structural checks passed for table count, foreign-key creation order
+and referenced columns, unique constraint names, soft-delete fields, event/category
+references, seeds, and absence of writes to BRO tables. MySQL execution and runtime
+constraint checks remain pending; structural checks are not a SQL syntax test.
+
+Do not run the full migration chain without reviewing pending
+`005_suppliers_seed.sql`: the current runner applies all unapplied SQL files,
+including that separate BRO supplier change. Railway currently starts the API
+with `npm start`; the release configuration now runs selected migrations 006/007
+as a pre-deploy step before starting the new API.
+
+## Shared Login and Application Switching (Local Changes)
+
+Application names:
+- BRO - Solai Aqua Farms
+- TMS - Nagarani Temple Management
+
+One shared phone/PIN login now returns app memberships.
+The login screen retains the original BRO name and Solai Aqua Farms caption,
+as requested; TMS branding appears only after login.
+Dual-access users get an
+Application dropdown in the header and can switch without signing in again.
+Single-app users go directly to their app and have no selector. The last selected
+authorized app is remembered per user in sessionStorage; unauthorized stored
+selections are ignored. BRO screens and master-data requests mount only in BRO.
+
+Added `007_bro_user_access.sql`. It creates explicit BRO memberships for users
+present at that migration checkpoint, preserving their existing BRO access.
+Temple memberships remain explicit in `temple_user_access`, with admin/manager
+roles independent of BRO admin/staff roles. Existing admins are not automatically
+granted TMS access: grant it to the intended account with the script below.
+
+Authentication middleware reloads active user status and memberships from the
+database on every request, including requests carrying older JWTs. All BRO route
+groups have a central BRO membership guard. `/api/v1/tms/*` requires TMS membership
+and is handled separately. App membership and role revocation apply to existing
+tokens. Public health and login remain accessible. `/users/me` returns the current
+profile and app memberships. Deploying this code before the migrations will break
+authenticated requests; there is deliberately no permissive missing-table fallback.
+
+TMS has an initial read-only dashboard at `app/src/screens/TempleDashboard.jsx`,
+using `/api/v1/tms/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD`. It shows contributions,
+expenses, net, expenses by category, and monthly trends, with Current Month,
+Current Year, and Custom Range filters. It reads only temple transaction tables,
+excludes deleted records, and fills missing months with zeros. Net is not an
+account balance. Master entry screens were subsequently added; transaction entry
+screens remain future work.
+
+### Local Setup / Deployment Order
+
+Check that API database configuration targets the intended database, with the
+existing BRO schema already migrated. Take the usual database backup before
+applying migrations. The migration runner now supports selecting exact files:
+
+```powershell
+cd D:\BRO\APP\api
+npm run migrate -- --only 006_temple_schema.sql 007_bro_user_access.sql
+npm run grant-app-access -- YOUR_PHONE tms admin
+```
+
+Replace YOUR_PHONE with the existing administrator's login number. The grant
+does not change their PIN or BRO role/access. Selected migrations run in filename
+order and are recorded normally in schema_migrations; pending 005 is skipped.
+No flags retains the runner's original apply-all behavior. The SQL migration runner
+now accepts MYSQL_URL or DATABASE_URL, matching the API's production connection
+configuration, and falls back to DB_HOST/DB_PORT/DB_USER/DB_PASS/DB_NAME locally.
+
+Apply migrations before restarting/deploying the updated API, then deploy the
+frontend and sign in again or reload. No migration or access grant was executed
+by the agent. The user subsequently reported running the setup commands successfully
+and verified admin login and switching locally. Production deployment has not been
+confirmed.
+
+`create-user` now grants the requested app memberships in the same transaction
+as user creation. Its original four-argument usage still creates a BRO user.
+Optional final argument: bro (default), tms, or both. Use manager for TMS-only
+accounts; existing shared users.role stores staff for those accounts, but they
+receive no BRO membership. The effective TMS role comes from temple_user_access.
+`grant-app-access` grants/reactivates an existing user's membership; it does not
+provide revocation or a user-management screen.
+
+Validation: frontend production build passed. API tests passed for login,
+independent app access, cross-app endpoint denial, roles, revocation, inactive or
+missing accounts, dashboard date validation, and database failures. A migration
+selection test verifies that only requested SQL files run. Frontend component
+checks passed for dual-app switching, single-app restrictions, remembered choices,
+app-specific roles, and logout. These tests use mocked database/component
+boundaries. Live database and browser verification remain pending.
+
+```powershell
+# From api/
+npm test
+# From app/
+node --test tests/application-switch.test.cjs
+npm run build
+```
+
+## TMS Master Entry Screens (Local Changes)
+
+Added TMS navigation for Dashboard, Expense Types, Expense Categories,
+Contributors, and Employees. The four master views have search, Active/Inactive/All
+filters, add/edit forms, and an Active checkbox. Contributor fields include phone,
+address, optional monthly commitment/start month, and notes. Employee fields
+include designation, phone, salary, joining/leaving dates, and notes. Types and
+categories have names and display order. Deactivation preserves transaction
+references; no hard-delete endpoint exists. Admins and managers can maintain
+masters. The login screen retains the original BRO branding.
+
+Implementation:
+- `app/src/screens/TempleWorkspace.jsx`: TMS navigation.
+- `app/src/screens/TempleMasters.jsx`: four master views and forms.
+- `api/src/routes/temple-masters.js`: whitelist-based master endpoints, mounted
+  from `temple.js` under the existing TMS application guard.
+- `api/src/utils/temple-audit.js`: audit writes only to temple_audit_log.
+
+Endpoints: GET/POST `/api/v1/tms/masters/:kind` and PUT
+`/api/v1/tms/masters/:kind/:id`, where kind is expense-types, expense-categories,
+contributors, or employees. List responses contain `records`; saves return
+`record`. Lists include inactive records so they can be reactivated. Writes use
+validation and fixed SQL identifiers, with data and old/new audit snapshots
+committed atomically. Duplicate expense type/category names return 409. Dates,
+phones, amounts, IDs, and unknown body fields are validated. No new migration is
+required beyond the existing temple schema and access migrations.
+
+Validation: frontend production build, 19 API checks, and 11 frontend component
+checks passed. Coverage includes all master workflows, validation, deactivation
+and reactivation, cross-app access denial, duplicate names, audit rollback,
+search/filtering, form payloads, save errors, and app switching. Database/component
+boundaries were mocked. Browser and real-data save verification are pending.
+Local frontend and API were started on ports 5173 and 3000. These master changes
+have not been pushed or deployed. The user confirmed all four master screens were
+visible with their admin login; real master saves have not been confirmed.
+Contributions/expenses transaction entry was subsequently implemented below.
+
+## TMS Contributions and Expenses (Local Changes)
+
+Added Contributions and Expenses tabs to TMS, with paginated date-filtered lists,
+Current Month/Current Year/Custom Range filters, and full-period amount totals.
+Each view supports add, edit, and confirmed soft deletion with an optional reason.
+The dashboard queries the same temple tables and refreshes when reopened.
+No additional migration was needed.
+
+Contributions capture received date, contributor, monthly/donation kind, applicable
+contribution month, amount, temple payment mode, reference, and notes. Monthly
+contributions require a month; donations store no contribution month. Multiple
+receipts per contributor/month support partial and advance payments. Selecting
+a contributor suggests their monthly commitment when amount is blank; users can
+override it. Cash-flow reports use received date, not contribution month.
+
+Expenses capture payment date, description, type, category, amount, payment mode,
+optional employee/payment month, payee, reference, and notes. Salary requires an
+employee and payment month. Selecting an employee suggests the master salary when
+amount is blank. These are actual payments, not scheduled/automatically generated
+monthly expenses. Existing pooja events can optionally be linked and must match
+the expense category. A pooja-event creation screen has not been built yet;
+category-based pooja expenses work without an event.
+
+APIs are in `api/src/routes/temple-transactions.js`, mounted under the TMS guard:
+- GET `/api/v1/tms/transactions/bootstrap` returns temple master options/server date.
+- GET `/api/v1/tms/transactions/contributions` or `/expenses` accepts inclusive
+  from/to dates and page/limit (50 default, 100 maximum). It returns records, total
+  record count, and total amount across the entire period, not just the page.
+- POST creates; PUT `/:id` edits; DELETE `/:id` soft-deletes.
+
+Writes validate amounts, dates/months, identifiers, and master references. New
+transactions cannot select inactive masters; historical entries may keep their
+original inactive references while editing. No record is hard-deleted. Changes
+and temple audit snapshots commit or roll back together. Admins can edit/delete
+any entry; managers can edit/delete only their own entries dated today, matching
+BRO's policy. Managers cannot move those entries to a different date. Creating a
+backdated entry remains possible, as in BRO, but subsequent changes require admin.
+Deleted records are excluded from lists and dashboard totals. No restore UI has
+been added for temple transactions.
+
+Frontend: `app/src/screens/TempleTransactions.jsx`, mounted by TempleWorkspace
+with the effective TMS user role. Original BRO login branding is retained.
+Validation: production build passed, along with 28 API checks and 17 frontend
+checks. Coverage includes monthly/one-time receipts, separate payment/month
+dates, partial receipts, salary requirements, inactive selections, event-category
+matching, full-period pagination totals, role/ownership rules, confirmed soft
+deletion, audit rollback, form payloads, and existing masters/app switching.
+Tests use mocked database/component boundaries. The user subsequently confirmed
+that contributions and expenses saved successfully and appeared in the dashboard
+locally. Agent-run browser verification remains pending. Local frontend/API are
+running on ports 5173/3000.
+
+## Production Release Preparation
+
+The user authorized moving TMS live after successful local testing. Railway's
+pre-deploy configuration now runs only migrations 006/007 before the new API
+starts, skipping unrelated supplier migration 005. The migration runner supports
+the same MYSQL_URL/DATABASE_URL connection settings as the API. Repeated deploys
+skip recorded migrations. An added test verifies production URL selection and
+already-applied migration behavior. Final release API checks and frontend build
+passed. Existing BRO users are backfilled into bro_user_access; the intended
+administrator still needs an explicit production temple_user_access grant.
+
+Release is being prepared from main, whose remote currently points to commit
+26ebfd7 (daily transaction details). Railway CLI authentication expired and the
+user is signing in again. Deployment and production TMS access are not yet
+verified. Do not treat local access grants or local test entries as production
+data: the deployment creates schema/seeds, not a copy of local transactions.
