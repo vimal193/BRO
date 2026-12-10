@@ -418,5 +418,62 @@ selected restricted master view falls back to Dashboard after losing admin role.
 Admin access and BRO behavior are unchanged. No migration is required.
 
 Validation: production build and 49 automated checks passed (30 API, 19 frontend),
-including denied manager reads/writes and navigation restrictions. The update is
-being released to production; the final deployment result is recorded separately.
+including denied manager reads/writes and navigation restrictions. Released as
+commit d4e75e0. Railway deployment c0ab1238-a843-4b56-8cf7-a04fd8ace856 reported
+SUCCESS, and Vercel served the updated frontend bundle.
+
+Read-only production checks confirmed Siva Saravanan's active TMS manager account
+exists and receives 403 for the three restricted master endpoints, 200 for
+Contributors, and 200 for expense-entry bootstrap. The existing TMS admin retains
+200 access to all four masters. No PIN was read or changed. This final verification
+note is a local documentation update after the permission release push.
+
+## Monthly Account Book and PDF (Local Changes)
+
+Added Account Book in TMS navigation for admins and managers. A native month
+selector defaults to the current month. The report displays an account-notebook
+table with Date, Particulars, Credit (INR), Debit (INR), monthly totals, and net for
+the month. Contributions/donations are credits by received_date; expenses are
+debits by exp_date. Contribution month appears in the particulars but does not
+change cash-flow dating. Deleted transactions are excluded, and all entries are
+included, not just a page of the transaction lists. Net is receipts minus
+payments for the month, not an opening/closing account balance.
+
+Endpoints under the existing TMS application guard:
+- GET `/api/v1/tms/reports/monthly-book?month=YYYY-MM`: JSON report.
+- GET `/api/v1/tms/reports/monthly-book/pdf?month=YYYY-MM`: PDF attachment named
+  `TMS-Account-Book-YYYY-MM.pdf`, downloaded with the existing authenticated helper.
+
+Both outputs use `api/src/utils/temple-account-book.js` and one UNION ALL query
+over temple transactions, sorted by date/creation time/kind/id. Date boundaries
+handle leap years. Integer cents are used when totaling returned amounts. The PDF
+renderer is `api/src/utils/temple-account-book-pdf.js`, using PDFKit 0.17.2 for
+production Node 18 compatibility. A4 portrait pages have ruled columns, repeated
+temple/month headings, page numbers, and wrapped particulars; normal rows and the
+final totals are kept together where possible. Empty months still produce a PDF.
+
+The bundled Google Fonts Noto Sans Tamil variable font supports English, Tamil,
+and currency glyphs. Font and matching OFL license are in `api/assets/fonts/`.
+Source: https://github.com/google/fonts/tree/main/ofl/notosanstamil
+Only this font is required at runtime; no system font or network lookup is used.
+
+Frontend: `app/src/screens/TempleAccountBook.jsx`. The download uses the currently
+selected month, has a preparing/error state, and keeps a visible report on PDF
+download failure. Month changes cancel stale report requests. No schema migration
+or BRO business logic change was required.
+
+Validation: production frontend build passed; 37 API checks and 24 frontend checks
+passed. Tests cover month validation/leap years, exact totals, full-month queries,
+deleted-record filtering, PDF headers/filename, admin/manager access, empty/negative
+months, Tamil font coverage, long multi-page output, month selection, and download
+failure. A read-only check against the configured database successfully queried
+the report and generated a PDF. A synthetic 24-entry, two-page sample was rendered
+to images using a temporary PyMuPDF 1.26.7 installation outside the repo; first and
+last pages were visually inspected for headings, columns, Tamil rendering, page
+numbers, and totals. Preview artifacts are in the OS temp directory and are not
+part of the release. Browser verification of the new page remains pending.
+
+The user authorized publishing the monthly account-book changes to production.
+Release is in progress; deployment verification will be recorded after the push.
+Both local frontend/API are available on ports 5173/3000. The unrelated supplier
+migration 005 remains excluded.

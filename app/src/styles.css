@@ -51,6 +51,25 @@ input, button { font-family: inherit; }
 .temple-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; font-size: 13px; }
 .temple-delete-confirm { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 16px 0; margin-bottom: 20px; }
 .temple-delete-confirm h3 { font-size: 16px; margin-bottom: 12px; }
+.account-book-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+.account-book-toolbar label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.account-book-toolbar input { max-width: 100%; min-height: 44px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; color: var(--ink); }
+.account-book { background: #fff; border: 1px solid #bccbd3; }
+.account-book-heading { text-align: center; padding: 22px 16px; display: grid; gap: 6px; }
+.account-book-heading h3 { font-size: 20px; font-weight: 600; }
+.account-book-heading div { font-size: 14px; }
+.account-book-heading strong { font-size: 14px; }
+.account-book-table { width: 100%; min-width: 620px; table-layout: fixed; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.book-date-col { width: 15%; }
+.book-amount-col { width: 18%; }
+.account-book-table th, .account-book-table td { border: 1px solid #ccd7de; padding: 11px 10px; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+.account-book-table thead, .account-book-table tfoot { background: #f1f5f6; }
+.account-book-table td:nth-last-child(-n+2), .account-book-table th:nth-last-child(-n+2):not([colspan]) { text-align: right; }
+.account-book-table td:first-child { white-space: nowrap; }
+.account-book-table tfoot td { font-weight: 700; }
+.book-entry-details { color: var(--mut); font-size: 12px; margin-top: 5px; white-space: pre-line; }
+.account-book-table td.book-empty { text-align: center; white-space: normal; padding: 22px 10px; }
+.account-book-net { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 18px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .temple-master-table th:first-child { white-space: normal; min-width: 140px; max-width: 280px; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
   .temple-form-grid { grid-template-columns: minmax(0, 1fr); }

@@ -31,7 +31,7 @@ const tabs = (tree) => nodes(tree).filter((node) => node.type === 'button');
 test('manager navigation includes operational screens and Contributors only', () => {
   const f = fixture();
   let tree = f.render('manager');
-  assert.deepEqual(tabs(tree).map((tab) => tab.props.children), ['Dashboard', 'Contributions', 'Expenses', 'Contributors']);
+  assert.deepEqual(tabs(tree).map((tab) => tab.props.children), ['Dashboard', 'Contributions', 'Expenses', 'Account Book', 'Contributors']);
   tabs(tree).find((tab) => tab.props.children === 'Contributors').props.onClick();
   tree = f.render('manager');
   assert(nodes(tree).some((node) => node.props?.kind === 'contributors'));
@@ -42,7 +42,7 @@ test('manager navigation includes operational screens and Contributors only', ()
 test('admin retains all master tabs; losing admin role unmounts a restricted screen', () => {
   const f = fixture();
   const tree = f.render('admin');
-  assert.deepEqual(tabs(tree).map((tab) => tab.props.children), ['Dashboard', 'Contributions', 'Expenses', 'Expense Types', 'Expense Categories', 'Contributors', 'Employees']);
+  assert.deepEqual(tabs(tree).map((tab) => tab.props.children), ['Dashboard', 'Contributions', 'Expenses', 'Account Book', 'Expense Types', 'Expense Categories', 'Contributors', 'Employees']);
   tabs(tree).find((tab) => tab.props.children === 'Employees').props.onClick();
   assert(nodes(f.render('admin')).some((node) => node.props?.kind === 'employees'));
   const managerTree = f.render('manager');

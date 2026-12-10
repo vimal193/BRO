@@ -70,7 +70,9 @@ test('shared login enforces independent BRO and TMS access', async (t) => {
     const response = await fetch(base + route, { ...options, headers: {
       'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}),
     } });
-    return { status: response.status, body: await response.json() };
+    const body = response.headers.get('content-type')?.startsWith('application/pdf')
+      ? Buffer.from(await response.arrayBuffer()) : await response.json();
+    return { status: response.status, body };
   }
 
   await t.test('health stays public; business endpoints require login', async () => {
@@ -91,6 +93,9 @@ test('shared login enforces independent BRO and TMS access', async (t) => {
     assert.equal((await request('/tms/masters/expense-types', 1)).status, 403);
     assert.equal((await request('/tms/transactions/contributions', 1, { method: 'POST', body: '{}' })).status, 403);
     assert.equal((await request('/tms/transactions/bootstrap', 2)).status, 200);
+    assert.equal((await request('/tms/reports/monthly-book?month=2026-12', 1)).status, 403);
+    assert.equal((await request('/tms/reports/monthly-book?month=2026-12', 2)).status, 200);
+    assert.equal((await request('/tms/reports/monthly-book/pdf?month=2026-12', 2)).status, 200);
     assert.equal((await request('/tms/masters/expense-types', 1, { method: 'POST', body: JSON.stringify({ name: 'Blocked' }) })).status, 403);
     assert.equal((await request('/tms/masters/expense-types', 2)).status, 403);
     assert.equal((await request('/tms/masters/expense-categories', 2)).status, 403);

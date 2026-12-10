@@ -3,6 +3,7 @@ const db = require('../db');
 
 router.use('/masters', require('./temple-masters'));
 router.use('/transactions', require('./temple-transactions'));
+router.use('/reports', require('./temple-reports'));
 
 router.get('/dashboard', async (req, res, next) => {
   const { from, to } = req.query;
