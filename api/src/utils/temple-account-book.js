@@ -7,9 +7,16 @@ function monthRange(month) {
     label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) };
 }
 
-async function loadAccountBook(month) {
-  const range = monthRange(month);
-  if (!range) throw new Error('Invalid account-book month');
+function financialYearRange(year) {
+  if (typeof year !== 'string' || !/^[1-9]\d{3}$/.test(year) || year === '9999') return null;
+  const endYear = Number(year) + 1;
+  return { from: `${year}-04-01`, to: `${endYear}-03-31`, label: `FY ${year}-${String(endYear).slice(-2)}` };
+}
+
+async function loadAccountBook(value, period = 'monthly') {
+  const annual = period === 'annual';
+  const range = annual ? financialYearRange(value) : monthRange(value);
+  if (!range) throw new Error('Invalid account-book period');
   const [rows] = await db.query(
     `SELECT * FROM (
        SELECT c.id, 'credit' AS kind, c.received_date AS date, c.amount, d.name AS label,
@@ -39,7 +46,8 @@ async function loadAccountBook(month) {
     return { id: `${row.kind}-${row.id}`, date: row.date, particulars, details,
       credit: receipt ? cents / 100 : 0, debit: receipt ? 0 : cents / 100 };
   });
-  return { month, ...range, entries, totals: { credit: credit / 100, debit: debit / 100, net: (credit - debit) / 100 } };
+  return { period, ...(annual ? { year: value } : { month: value }), ...range, entries,
+    totals: { credit: credit / 100, debit: debit / 100, net: (credit - debit) / 100 } };
 }
 
-module.exports = { monthRange, loadAccountBook };
+module.exports = { monthRange, financialYearRange, loadAccountBook };

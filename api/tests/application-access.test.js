@@ -29,6 +29,8 @@ function fixture() {
       return [[{ month: '2026-01', contributions: '100.10', expenses: '30.05' }]];
     }
     if (sql.includes('GROUP BY c.id, c.name')) return [[{ id: 1, name: 'Daily Pooja', total: '30.05' }]];
+    if (sql.includes('GROUP BY et.id, et.name')) return [[{ id: 1, name: 'Flower', total: '30.05' }]];
+    if (sql.includes('COALESCE(SUM(amount), 0) AS total FROM temple_expenses')) return [[{ total: '20.00' }]];
     if (sql.includes('COUNT(*)')) return [[{ total: 0 }]];
     return [[]];
   } };
@@ -96,6 +98,9 @@ test('shared login enforces independent BRO and TMS access', async (t) => {
     assert.equal((await request('/tms/reports/monthly-book?month=2026-12', 1)).status, 403);
     assert.equal((await request('/tms/reports/monthly-book?month=2026-12', 2)).status, 200);
     assert.equal((await request('/tms/reports/monthly-book/pdf?month=2026-12', 2)).status, 200);
+    assert.equal((await request('/tms/reports/annual-book?year=2026', 1)).status, 403);
+    assert.equal((await request('/tms/reports/annual-book?year=2026', 2)).status, 200);
+    assert.equal((await request('/tms/reports/annual-book/pdf?year=2026', 2)).status, 200);
     assert.equal((await request('/tms/masters/expense-types', 1, { method: 'POST', body: JSON.stringify({ name: 'Blocked' }) })).status, 403);
     assert.equal((await request('/tms/masters/expense-types', 2)).status, 403);
     assert.equal((await request('/tms/masters/expense-categories', 2)).status, 403);
@@ -106,6 +111,9 @@ test('shared login enforces independent BRO and TMS access', async (t) => {
     assert.deepEqual(result.body.totals, { contributions: 100.1, expenses: 30.05, net: 70.05 });
     assert.equal(result.body.trend.length, 2);
     assert.equal(result.body.trend[1].expenses, 0);
+    assert.equal(result.body.expenseTypes[0].percentage, 100);
+    assert.equal(result.body.comparison.expenses.previous, 20);
+    assert.equal(result.body.comparison.expenses.difference, 10.05);
   });
   await t.test('both-app admin sees both memberships on login and reload', async () => {
     const login = await request('/auth/login', null, { method: 'POST', body: JSON.stringify({ phone: '9000000003', pin: '1234' }) });

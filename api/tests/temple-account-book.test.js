@@ -13,7 +13,7 @@ function fixture() {
   const queries = [];
   const mod = { exports: {} };
   new Function('require', 'module', fs.readFileSync(path.join(__dirname, '../src/utils/temple-account-book.js'), 'utf8'))(() => ({
-    async query(sql, params) { queries.push({ sql, params }); return [rows]; },
+    async query(sql, params) { queries.push({ sql, params }); return [rows.filter((row) => row.date >= params[0] && row.date <= params[1])]; },
   }), mod);
   const routes = { exports: {} };
   new Function('require', 'module', fs.readFileSync(path.join(__dirname, '../src/routes/temple-reports.js'), 'utf8'))((name) => {
@@ -90,5 +90,25 @@ test('monthly account book uses cash dates, complete entries, accurate totals, a
     assert((pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length > 2);
     const font = require('fontkit').openSync(path.join(__dirname, '../assets/fonts/NotoSansTamil.ttf'));
     for (const point of [0x4e, 0x31, 0x0ba4, 0x20b9]) assert(font.hasGlyphForCodePoint(point));
+  });
+  await t.test('financial-year bounds run April to March, including leap days', () => {
+    assert.deepEqual(f.financialYearRange('2023'), { from: '2023-04-01', to: '2024-03-31', label: 'FY 2023-24' });
+    assert.equal(f.financialYearRange('9998').to, '9999-03-31');
+    for (const value of ['9999', '0000', '2026-27', '26', '', null, ['2026']]) assert.equal(f.financialYearRange(value), null);
+  });
+  await t.test('annual JSON/PDF uses the financial year and excludes adjacent-year entries', async () => {
+    f.setRows(['2023-03-31', '2023-04-01', '2024-02-29', '2024-03-31', '2024-04-01'].map((date, index) => ({
+      id: index + 1, kind: index === 2 ? 'debit' : 'credit', date, amount: '10.25', label: 'Test entry', contribution_kind: 'donation', payment_mode: 'Cash',
+    })));
+    const annual = base.replace('monthly-book', 'annual-book');
+    const response = await fetch(annual + '?year=2023'); const book = await response.json();
+    assert.equal(response.status, 200); assert.equal(book.period, 'annual'); assert.equal(book.label, 'FY 2023-24');
+    assert.equal(book.from, '2023-04-01'); assert.equal(book.to, '2024-03-31');
+    assert.deepEqual(book.entries.map((row) => row.date), ['2023-04-01', '2024-02-29', '2024-03-31']);
+    assert.deepEqual(book.totals, { credit: 20.5, debit: 10.25, net: 10.25 });
+    const pdf = await fetch(annual + '/pdf?year=2023');
+    assert.equal(pdf.status, 200); assert(pdf.headers.get('content-disposition').includes('TMS-Account-Book-FY-2023-24.pdf'));
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    for (const suffix of ['', '?year=9999', '/pdf?year=2023-24']) assert.equal((await fetch(annual + suffix)).status, 400);
   });
 });

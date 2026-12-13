@@ -1,6 +1,6 @@
 # BRO Project Notes
 
-Last updated: 2026-12-10 (Africa/Johannesburg).
+Last updated: 2026-12-13 (Africa/Johannesburg).
 
 ## Purpose and Structure
 
@@ -473,7 +473,53 @@ last pages were visually inspected for headings, columns, Tamil rendering, page
 numbers, and totals. Preview artifacts are in the OS temp directory and are not
 part of the release. Browser verification of the new page remains pending.
 
-The user authorized publishing the monthly account-book changes to production.
-Release is in progress; deployment verification will be recorded after the push.
+Published on 2026-12-10 after the user's authorization, as commit fe31148
+(`Add monthly temple account book with PDF download`). Railway deployment
+4a70eb35-06c0-4922-b3cf-24fcf73320d3 reported SUCCESS. Vercel's public bundle
+included the monthly account-book and PDF endpoints.
+
+Read-only production checks for the existing admin and Siva's manager account
+returned HTTP 200 for the JSON report and PDF attachment. Credit/debit totals
+matched the returned entries, the attachment filename matched the selected month,
+the output started with a valid PDF signature and included an embedded font.
+An unauthenticated report request returned 401. No production records were added
+or changed for verification. The final deployment note is a local documentation
+update after the release push. User browser confirmation remains pending.
+
 Both local frontend/API are available on ports 5173/3000. The unrelated supplier
 migration 005 remains excluded.
+
+## Dashboard Expense Insights and Financial-Year Book
+
+The user approved implementing and deploying expense-type breakdown and
+previous-period comparison. Dashboard now includes horizontal bars with amounts
+and percentage shares by expense type (Flower, Oil, Salary, etc.). The Expenses
+Paid KPI shows previous-period spending, absolute change, and percentage change.
+The comparison uses the immediately preceding equal-length inclusive date range;
+its exact dates and day count are displayed. Zero previous expenses produce no
+percentage rather than an infinite or misleading increase. Reports include
+historical expenses against deactivated masters and exclude deleted entries.
+The existing category report and monthly trend remain. Contribution outstanding
+and event budget KPIs were not implemented; those require additional rules.
+
+The dashboard yearly preset is Current Financial Year, starting April 1 (the
+preceding year's April when today is in January-March). The pending annual
+account-book work was completed in the same release. Account Book now offers
+Monthly or Annual (Apr-Mar), with a financial-year starting-year field. For 2026,
+the annual report covers 2026-04-01 through 2027-03-31 and is labelled FY 2026-27.
+The PDF repeats the FY label and full date range, and uses Annual Totals and Net
+for Financial Year. Existing monthly endpoints/output remain supported.
+
+Annual endpoints: `/api/v1/tms/reports/annual-book?year=2026` and
+`/api/v1/tms/reports/annual-book/pdf?year=2026`. The year parameter is the starting
+year, not a calendar-year range. Annual attachment:
+`TMS-Account-Book-FY-2026-27.pdf`. Admin and manager access is retained. No schema
+migration or production record changes are needed.
+
+Validation: frontend production build, 41 API checks, and 29 frontend checks
+passed. Coverage includes type shares, deleted filtering, comparison date windows,
+zero baselines, fiscal year defaults, leap-day inclusion, April/March boundaries,
+adjacent-year exclusion, annual PDF names, and existing monthly report behavior.
+A synthetic financial-year PDF was rendered and visually checked for heading,
+date range, totals, and layout. Browser visual checks remain pending. The user
+authorized deployment; release result will be recorded after verification.

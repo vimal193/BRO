@@ -5,6 +5,7 @@ const amount = (value) => Number(value).toLocaleString('en-IN', { minimumFractio
 const dateLabel = (value) => `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
 
 async function renderAccountBook(book) {
+  const annual = book.period === 'annual';
   const doc = new PDFDocument({ size: 'A4', margin: 40, autoFirstPage: false, bufferPages: true,
     info: { Title: `Nagarani Temple - Account Book - ${book.label}`, Author: 'Nagarani Temple Management' } });
   const buffers = [];
@@ -20,6 +21,7 @@ async function renderAccountBook(book) {
     const right = 555.28;
     const columns = [left, 110, 365.28, 460.28, right];
     const bottom = 774;
+    const bodyTop = annual ? 160 : 144;
     const lineHeight = Math.max(14, Math.ceil(doc.fontSize(9.5).currentLineHeight(true)) + 1);
     let y;
     const text = (value, x, top, width, size = 9.5, align = 'left') => {
@@ -40,9 +42,10 @@ async function renderAccountBook(book) {
     const newPage = () => {
       doc.addPage();
       text('Nagarani Temple Management', left, 36, right - left, 17, 'center');
-      text('Monthly Account Book', left, 64, right - left, 12, 'center');
+      text(annual ? 'Annual Account Book' : 'Monthly Account Book', left, 64, right - left, 12, 'center');
       text(book.label, left, 87, right - left, 11, 'center');
-      y = 116;
+      if (annual) text(`${dateLabel(book.from)} - ${dateLabel(book.to)}`, left, 107, right - left, 9, 'center');
+      y = bodyTop - 28;
       grid(y, 28, '#edf3f5');
       ['Date', 'Particulars', 'Credit (INR)', 'Debit (INR)'].forEach((label, index) => text(label, columns[index] + 6, y + 7, columns[index + 1] - columns[index] - 12, 9.5, index > 1 ? 'right' : 'left'));
       y += 28;
@@ -71,15 +74,15 @@ async function renderAccountBook(book) {
     newPage();
     if (!book.entries.length) {
       grid(y, 38);
-      text('No transactions recorded for this month.', columns[1] + 6, y + 12, columns[2] - columns[1] - 12);
+      text(`No transactions recorded for this ${annual ? 'financial year' : 'month'}.`, columns[1] + 6, y + 12, columns[2] - columns[1] - 12);
       y += 38;
     }
     for (const [entryIndex, entry] of book.entries.entries()) {
       const lines = wrap([entry.particulars, entry.details].filter(Boolean).join('\n'), columns[2] - columns[1] - 12);
       const rowHeight = Math.max(28, lines.length * lineHeight + 12);
       const reserve = entryIndex === book.entries.length - 1 ? 72 : 0;
-      if (y > 144 && rowHeight + reserve <= bottom - 144 && y + rowHeight + reserve > bottom) newPage();
-      else if (rowHeight <= bottom - 144 && y + rowHeight > bottom) newPage();
+      if (y > bodyTop && rowHeight + reserve <= bottom - bodyTop && y + rowHeight + reserve > bottom) newPage();
+      else if (rowHeight <= bottom - bodyTop && y + rowHeight > bottom) newPage();
       let start = 0;
       while (start < lines.length) {
         if (y + 28 > bottom) newPage();
@@ -99,10 +102,10 @@ async function renderAccountBook(book) {
     }
     if (y + 72 > bottom) newPage();
     grid(y, 30, '#edf3f5', true);
-    text('Monthly Totals', left + 6, y + 8, columns[2] - left - 12, 10);
+    text(annual ? 'Annual Totals' : 'Monthly Totals', left + 6, y + 8, columns[2] - left - 12, 10);
     text(amount(book.totals.credit), columns[2] + 6, y + 8, columns[3] - columns[2] - 12, 9, 'right');
     text(amount(book.totals.debit), columns[3] + 6, y + 8, right - columns[3] - 12, 9, 'right');
-    text('Net for Month (Credit - Debit)', left + 6, y + 45, 330, 10);
+    text(`Net for ${annual ? 'Financial Year' : 'Month'} (Credit - Debit)`, left + 6, y + 45, 330, 10);
     text(`${amount(book.totals.net)} INR`, left + 330, y + 45, right - left - 336, 10, 'right');
     const pages = doc.bufferedPageRange();
     for (let index = pages.start; index < pages.start + pages.count; index += 1) {

@@ -3,11 +3,13 @@ import { LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, Legend, Responsi
 import { api } from '../api';
 
 const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const initialRange = (period) => {
-  const now = new Date();
-  return { from: iso(new Date(now.getFullYear(), period === 'year' ? 0 : now.getMonth(), 1)), to: iso(now) };
+const initialRange = (period, now = new Date()) => {
+  const year = now.getFullYear() - (period === 'year' && now.getMonth() < 3 ? 1 : 0);
+  return { from: iso(new Date(year, period === 'year' ? 3 : now.getMonth(), 1)), to: iso(now) };
 };
 const inr = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value);
+const TYPE_COLORS = ['#0E7C74', '#E2604C', '#7762A6', '#AE7A17', '#287649', '#B14778'];
+const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function TempleDashboard() {
   const [period, setPeriod] = useState('month');
@@ -33,6 +35,7 @@ export default function TempleDashboard() {
   }, [from, to, valid, retry]);
 
   const current = data?.from === from && data?.to === to ? data : null;
+  const comparison = current?.comparison?.expenses;
   return (
     <div className="screen temple-dashboard">
       <div className="screen-head"><h2>Dashboard</h2></div>
@@ -40,7 +43,7 @@ export default function TempleDashboard() {
         <div><label htmlFor="temple-period">Period</label><select id="temple-period" value={period} onChange={(event) => {
           setPeriod(event.target.value);
           if (event.target.value !== 'custom') setRange(initialRange(event.target.value));
-        }}><option value="month">Current Month</option><option value="year">Current Year</option><option value="custom">Custom Range</option></select></div>
+        }}><option value="month">Current Month</option><option value="year">Current Financial Year</option><option value="custom">Custom Range</option></select></div>
         <div><label htmlFor="temple-from">From</label><input id="temple-from" type="date" value={from} max={to || undefined}
           onChange={(event) => { setPeriod('custom'); setRange((value) => ({ ...value, from: event.target.value })); }} /></div>
         <div><label htmlFor="temple-to">To</label><input id="temple-to" type="date" value={to} min={from || undefined}
@@ -52,9 +55,27 @@ export default function TempleDashboard() {
       {valid && current && !loading && !error && <>
         <dl className="temple-totals">
           <div><dt>Contributions Received</dt><dd>{inr(current.totals.contributions)}</dd></div>
-          <div><dt>Expenses Paid</dt><dd>{inr(current.totals.expenses)}</dd></div>
+          <div><dt>Expenses Paid</dt><dd>{inr(current.totals.expenses)}</dd>
+            {comparison && <div className="temple-expense-change">
+              <span>Previous: {inr(comparison.previous)}</span>
+              <span className={comparison.difference > 0 ? 'neg' : comparison.difference < 0 ? 'pos' : ''}>
+                {comparison.difference === 0 ? 'No change' : `${comparison.difference > 0 ? 'Up' : 'Down'} ${inr(Math.abs(comparison.difference))}`}
+                {comparison.percentage !== null ? ` (${Math.abs(comparison.percentage)}%)` : ' - No previous expenses'}
+              </span>
+            </div>}
+          </div>
           <div><dt>Net</dt><dd className={current.totals.net < 0 ? 'neg' : 'pos'}>{inr(current.totals.net)}</dd></div>
         </dl>
+        {current.comparison && <p className="sub temple-comparison-range">Compared with {shortDate(current.comparison.from)} - {shortDate(current.comparison.to)} ({current.comparison.days} days)</p>}
+        <section className="temple-report"><h3>Expenses by Type</h3>
+          {!current.expenseTypes?.length ? <p className="hint">No expenses recorded in this period.</p> :
+            <ol className="temple-expense-types" aria-label="Expense type breakdown">
+              {current.expenseTypes.map((type, index) => <li key={type.id}>
+                <div className="temple-type-label"><span>{type.name}</span><span>{inr(type.total)} <small>({type.percentage}%)</small></span></div>
+                <div className="temple-type-track" aria-hidden="true"><div style={{ width: `${Math.min(100, type.percentage)}%`, background: TYPE_COLORS[index % TYPE_COLORS.length] }} /></div>
+              </li>)}
+            </ol>}
+        </section>
         <section className="temple-report"><h3>Expenses by Category</h3>
           {!current.categories.length ? <p className="hint">No expenses recorded in this period.</p> : <div className="daily-table-wrap">
             <table className="daily-table"><thead><tr><th scope="col">Category</th><th scope="col">Amount</th></tr></thead>
