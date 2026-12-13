@@ -521,5 +521,44 @@ passed. Coverage includes type shares, deleted filtering, comparison date window
 zero baselines, fiscal year defaults, leap-day inclusion, April/March boundaries,
 adjacent-year exclusion, annual PDF names, and existing monthly report behavior.
 A synthetic financial-year PDF was rendered and visually checked for heading,
-date range, totals, and layout. Browser visual checks remain pending. The user
-authorized deployment; release result will be recorded after verification.
+date range, totals, and layout. Browser visual checks remain pending.
+
+Released on 2026-12-13 as commit a6fcffd (`Add temple expense insights and
+financial-year account book`). Railway deployment
+10e6832c-8f3c-4da0-a81f-4a601894a5e2 reported SUCCESS, and the public Vercel bundle
+included expense-type bars, comparison labels, and Annual (Apr-Mar) controls.
+Read-only production checks passed for both the existing admin and manager:
+dashboard returned 200, expense-type amounts reconciled with total spending,
+previous-period amounts matched a direct SQL sum, and FY 2026-27 covered exactly
+2026-04-01 through 2027-03-31. Annual PDFs returned 200 with correct FY filenames
+and PDF signatures. Monthly report access and manager employee-master denial
+were also verified. No production financial records were changed for these
+checks. This deployment verification note is a local update after the push.
+
+## Browser Update Handling
+
+The user reported an old dashboard on the correct production URL even after a
+hard refresh. The active API was a6fcffd and a read-only fetch from the production
+container confirmed the public Vercel bundle and service-worker precache contained
+the new expense-type/comparison/FY controls. The user's browser state could not be
+inspected directly. Local-machine direct requests to Vercel timed out, so the
+public checks were performed from the production container.
+
+Found that VitePWA's bare automatic registration was being injected without the
+client update listener that reloads an already-open JavaScript application.
+Added `app/src/PwaUpdateNotice.jsx` using the installed plugin's React registration
+hook. It checks for updates on registration, window focus, and visibility return.
+When a newer worker activates, it shows New version available / Update App and
+waits for the user's click before reloading, avoiding interruption of financial
+entry forms. The original login branding remains unchanged. Importing the
+registration hook replaces the plugin's bare injected registerSW script.
+
+Vercel now serves /, /index.html, /sw.js, and the legacy /registerSW.js entry point
+with Cache-Control: no-store. Hashed static assets retain normal caching. New
+users and refreshed sessions load the new registration code; an older already-open
+session may require closing/reopening the site or a private-window visit once.
+User confirmation of the original stale-browser issue is still pending.
+
+Validation: frontend production build and two focused checks passed for update
+callbacks, explicit reload only, focus/visibility checks, offline failures, and
+cache-header configuration. No API or data changes. Deploying this fix next.

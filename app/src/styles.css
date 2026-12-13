@@ -13,6 +13,8 @@ input, button { font-family: inherit; }
 .sub { color: var(--mut); font-size: 13px; }
 .sub.center { text-align: center; margin-bottom: 24px; }
 .page { min-height: 100vh; }
+.app-update-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 10px 16px; background: #e6f2ed; color: #1e553b; font-size: 14px; border-bottom: 1px solid #bed6c8; }
+.app-update-notice .linkbtn { color: #1e553b; text-decoration: underline; padding: 6px; }
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 14px 20px; background: #fff; border-bottom: 1.5px solid var(--line);
